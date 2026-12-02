@@ -170,9 +170,18 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   side. Kimi: saved key/env (`KIMI_API_KEY`, `KIMI_CODE_API_KEY`) >
   `~/.kimi-code/credentials/kimi-code.json` (`expires_at` unix seconds) > `~/.pi/agent/auth.json`
   `kimi-coding` entry (`expires` unix millis) — refreshing would rotate the refresh token and break
-  the owning client's grant. Antigravity reads NO credential at all: it uses the local language
-  server over loopback (the account the app is signed in to) and, when the app is closed, the
-  headless CLI `agy -p /quota --output-format json`. The service terms
+  the owning client's grant. Antigravity reads NO credential at all. It tries three sources in
+  order: the headless CLI (`agy -p /quota --output-format json`), the Antigravity app runtime over
+  loopback (the account the app is signed in to), and any other local runtime (the Gemini family
+  apps start `~/.gemini/bin/agy --hub`). The first source that answers the quota wins; a source that
+  fails does not stop the next one. The CLI answers with a TABLE of the remaining share per pool
+  (`Gemini Models  Five Hour Limit Remaining  91%  2026-12-02 17:28 -03`), not with the structured
+  groups a runtime returns, so `parse_agy_quota_text` reads it; an untouched pool carries the epoch
+  as its reset sentinel and means "no reset". The CLI reads its credential from the macOS keychain,
+  so it only answers from a GUI session (an ssh shell gets "authentication failed or timed out"), and
+  a signed-out CLI tries to open a login browser, which the opener guard in `cli.rs` blocks. The plan
+  comes from a runtime (`GetUserStatus`), so it stays empty when the CLI answers alone. The service
+  terms
   (https://antigravity.google/terms, section 6) forbid using service credentials such as OAuth
   tokens inside third-party software and forbid calling service endpoints directly, so the former
   keychain mirror, the token cache and the cloudcode calls are gone for good.
@@ -181,9 +190,11 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   reintroduce them.
   LS 2.37.0+ stopped passing `--csrf_token`/`--extension_server_port` on argv; it publishes ports
   and the CSRF token in `~/.gemini/antigravity/daemon/hub_<port>.json` descriptors, which discovery
-  reads first (newest mtime wins) before falling back to the argv scan. The CLI fallback needs
-  `agy` signed in; on the Mac `agy` lives in `~/.local/bin` and is not on a non-interactive shell
-  PATH, so the lookup checks the usual install locations too.
+  reads before the argv scan. Every descriptor is kept, not only the newest: each runtime is
+  classified by the executable it runs from (`/Antigravity...` is the app runtime, anything else is
+  another runtime) and the app runtime is tried first. The CLI lookup checks the usual install
+  locations too, because on the Mac `agy` lives in `~/.local/bin` and is not on a non-interactive
+  shell PATH.
   `~/.gemini/oauth_creds.json` belongs to Google's Gemini CLI (can be a different Google account)
   and is deliberately NOT a source. The agy CLI's non-interactive reports are `-p /quota` and
   `-p /usage`; a bare word like `quota` is answered as a chat prompt (slow, token-burning, no

@@ -128,6 +128,102 @@ fn pool_bucket(
     found.insert(id.to_owned(), (fraction, reset));
 }
 
+/// Reads the quota table that the CLI prints when it answers a print command.
+///
+/// The CLI answers with a table such as
+/// `Gemini Models  Five Hour Limit Remaining  91%  2026-12-02 17:28 -03`.
+/// The number is the remaining share, not the used share.
+pub fn parse_agy_quota_text(text: &str) -> Option<Vec<QuotaWindow>> {
+    let mut quotas = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("Quota:") {
+            continue;
+        }
+        let Some(row) = parse_agy_quota_row(line) else {
+            continue;
+        };
+        quotas.push(row);
+    }
+    (!quotas.is_empty()).then_some(quotas)
+}
+
+fn parse_agy_quota_row(line: &str) -> Option<QuotaWindow> {
+    let words = line.split_whitespace().collect::<Vec<_>>();
+    let percent_index = words.iter().position(|word| word.ends_with('%'))?;
+    let remaining = words[percent_index]
+        .trim_end_matches('%')
+        .parse::<f64>()
+        .ok()?;
+    let before = &words[..percent_index];
+    // The row ends with the limit name, which is three or four words long.
+    let (label, group_length) = if ends_with_label(before, "Five Hour Limit Remaining") {
+        ("Five Hour", before.len() - 4)
+    } else if ends_with_label(before, "Weekly Limit Remaining") {
+        ("Weekly", before.len() - 3)
+    } else {
+        return None;
+    };
+    let group = before[..group_length].join(" ");
+    let reset = words.get(percent_index + 1..)?.join(" ");
+    let lowered = group.to_ascii_lowercase();
+    let quota_id = if lowered.contains("gemini") {
+        match label {
+            "Five Hour" => "geminiPro",
+            _ => "geminiWeekly",
+        }
+    } else if lowered.contains("claude") || lowered.contains("gpt") {
+        match label {
+            "Five Hour" => "claude",
+            _ => "claudeWeekly",
+        }
+    } else {
+        return None;
+    };
+    let period_seconds = match quota_id {
+        "geminiPro" | "claude" => 5 * 60 * 60,
+        _ => 7 * 24 * 60 * 60,
+    };
+    Some(quota_window(
+        quota_id,
+        label,
+        (remaining / 100.0).clamp(0.0, 1.0),
+        parse_agy_reset(&reset),
+        period_seconds,
+    ))
+}
+
+fn ends_with_label(words: &[&str], label: &str) -> bool {
+    let count = label.split_whitespace().count();
+    words.len() >= count
+        && words[words.len() - count..]
+            .join(" ")
+            .eq_ignore_ascii_case(label)
+}
+
+/// Reads the reset time of a table row. An untouched pool carries the epoch as
+/// its sentinel, which means it has no reset to show.
+fn parse_agy_reset(text: &str) -> Option<DateTime<chrono::Utc>> {
+    let text = text.trim();
+    if let Ok(date) = DateTime::parse_from_rfc3339(text) {
+        let date = date.to_utc();
+        return (date.timestamp() > 0).then_some(date);
+    }
+    // "2026-12-08 07:48 -03" or "2026-12-08 07:48:06 -03"
+    let mut parts = text.split_whitespace();
+    let day = parts.next()?;
+    let time = parts.next()?;
+    let offset = parts.next().unwrap_or("+00");
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    let time = chrono::NaiveTime::parse_from_str(time, "%H:%M")
+        .or_else(|_| chrono::NaiveTime::parse_from_str(time, "%H:%M:%S"))
+        .ok()?;
+    let offset = offset.parse::<i32>().ok()?;
+    let date = date.and_time(time) - chrono::Duration::hours(offset as i64);
+    let date = DateTime::from_naive_utc_and_offset(date, chrono::Utc);
+    (date.timestamp() > 0).then_some(date)
+}
+
 fn quota_window(
     quota_id: &str,
     label: &str,
@@ -291,8 +387,8 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        build_legacy_quotas, parse_agy_quota_report, parse_command_model_configs,
-        parse_quota_summaries, parse_quota_summary, parse_user_status,
+        build_legacy_quotas, parse_agy_quota_report, parse_agy_quota_text,
+        parse_command_model_configs, parse_quota_summaries, parse_quota_summary, parse_user_status,
     };
 
     #[test]
@@ -434,6 +530,42 @@ mod tests {
         assert_eq!(quotas[0].used_percent, 38.0);
         assert_eq!(quotas[1].used_percent, 35.0);
         assert_eq!(quotas[2].used_percent, 0.0);
+    }
+
+    #[test]
+    fn parses_the_quota_table_the_cli_prints() {
+        // The table the Antigravity CLI prints. The number is the remaining share.
+        let table = "Quota:\n\
+             Gemini Models          Weekly Limit Remaining     62%   2026-12-08 07:48 -03\n\
+             Gemini Models          Five Hour Limit Remaining  91%   2026-12-02 17:28 -03\n\
+             Claude and GPT models  Weekly Limit Remaining     100%  1969-12-31 21:00 -03\n\
+             Claude and GPT models  Five Hour Limit Remaining  100%  1969-12-31 21:00 -03\n";
+        let quotas = parse_agy_quota_text(table).expect("quota table");
+        assert_eq!(
+            quotas
+                .iter()
+                .map(|quota| quota.id.as_str())
+                .collect::<Vec<_>>(),
+            ["geminiWeekly", "geminiPro", "claudeWeekly", "claude"]
+        );
+        assert_eq!(quotas[0].used_percent, 38.0);
+        assert_eq!(quotas[1].used_percent, 9.0);
+        assert_eq!(quotas[2].used_percent, 0.0);
+        assert_eq!(quotas[3].used_percent, 0.0);
+        // The untouched pools carry the epoch as their sentinel, so they have no reset.
+        assert!(quotas[2].resets_at.is_none());
+        assert!(quotas[3].resets_at.is_none());
+        assert_eq!(
+            quotas[0].resets_at.map(|date| date.to_rfc3339()),
+            Some("2026-12-08T10:48:00+00:00".to_string())
+        );
+    }
+
+    #[test]
+    fn a_table_without_a_quota_row_is_not_a_quota() {
+        assert!(parse_agy_quota_text("Quota:\n").is_none());
+        assert!(parse_agy_quota_text("").is_none());
+        assert!(parse_agy_quota_text("Something else entirely\n").is_none());
     }
 
     #[test]

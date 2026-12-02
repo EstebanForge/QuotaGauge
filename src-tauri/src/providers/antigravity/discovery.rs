@@ -12,6 +12,17 @@ pub struct LanguageServer {
     pub csrf: String,
     pub ports: Vec<u16>,
     pub extension_port: Option<u16>,
+    pub origin: RuntimeOrigin,
+}
+
+/// Which product a local runtime belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeOrigin {
+    /// A runtime started by the Antigravity app itself.
+    AntigravityApp,
+    /// Any other hub runtime on this machine, such as the one the Gemini family
+    /// of apps starts.
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -43,22 +54,54 @@ struct ProcessCandidate {
     pid: String,
     command: String,
     rank: u8,
+    ports: Vec<u16>,
 }
 
-pub fn discover() -> Option<LanguageServer> {
+/// Every local runtime that can answer a quota question, most preferred first.
+///
+/// The Antigravity runtime comes first because it reports the account the app is
+/// signed in to; other hub runtimes follow.
+pub fn discover_all() -> Vec<LanguageServer> {
+    let processes = process_list();
+    let mut servers = Vec::new();
     if let Some(home) = hub_home_dir() {
-        if let Some(server) = hub_file_server(&home) {
-            return Some(server);
-        }
+        servers.extend(hub_file_servers(&home, &processes));
     }
+    servers.extend(legacy_servers(&processes));
+    servers.sort_by_key(|server| match server.origin {
+        RuntimeOrigin::AntigravityApp => 0,
+        RuntimeOrigin::Other => 1,
+    });
+    servers
+}
+
+fn process_list() -> Vec<ProcessEntry> {
     #[cfg(target_os = "windows")]
     {
-        discover_windows()
+        windows_processes()
     }
     #[cfg(not(target_os = "windows"))]
     {
-        discover_unix()
+        unix_processes()
     }
+}
+
+/// The product a runtime belongs to, read from the path of its executable.
+fn origin_for_command(command: &str) -> RuntimeOrigin {
+    let normalized = command.replace('\\', "/");
+    if normalized.contains("/Antigravity") {
+        RuntimeOrigin::AntigravityApp
+    } else {
+        RuntimeOrigin::Other
+    }
+}
+
+fn origin_for_pid(pid: &str, processes: &[ProcessEntry]) -> RuntimeOrigin {
+    processes
+        .iter()
+        .find(|entry| entry.pid == pid)
+        .map(|entry| origin_for_command(&entry.command))
+        .unwrap_or(RuntimeOrigin::Other)
 }
 
 fn hub_home_dir() -> Option<std::path::PathBuf> {
@@ -70,39 +113,54 @@ fn hub_home_dir() -> Option<std::path::PathBuf> {
         .filter(|home| !home.as_os_str().is_empty())
 }
 
-fn hub_file_server(home: &std::path::Path) -> Option<LanguageServer> {
+fn hub_file_servers(home: &std::path::Path, processes: &[ProcessEntry]) -> Vec<LanguageServer> {
     // LS 2.37.0 stopped passing --csrf_token on argv and now publishes ports and the
     // token in daemon descriptors under ~/.gemini/antigravity/daemon/.
     let mut descriptors = fs::read_dir(home.join(".gemini/antigravity/daemon"))
-        .ok()?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("hub_") && name.ends_with(".json")
+        .ok()
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .filter(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("hub_") && name.ends_with(".json")
+                })
+                .filter_map(|entry| {
+                    let modified = entry.metadata().ok()?.modified().ok()?;
+                    Some((modified, entry.path()))
+                })
+                .collect::<Vec<_>>()
         })
-        .filter_map(|entry| {
-            let modified = entry.metadata().ok()?.modified().ok()?;
-            Some((modified, entry.path()))
-        })
-        .collect::<Vec<_>>();
+        .unwrap_or_default();
     descriptors.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-    for (_, path) in descriptors {
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Some(server) = hub_server_from_json(&text) {
-                return Some(server);
-            }
-        }
-    }
-    None
+    descriptors
+        .into_iter()
+        .filter_map(|(_, path)| {
+            let text = fs::read_to_string(path).ok()?;
+            let (pid, server) = hub_server_from_json(&text)?;
+            Some(LanguageServer {
+                origin: origin_for_pid(&pid, processes),
+                ..server
+            })
+        })
+        .collect()
 }
 
-fn hub_server_from_json(text: &str) -> Option<LanguageServer> {
+/// Returns the process id of the runtime and the server it describes.
+fn hub_server_from_json(text: &str) -> Option<(String, LanguageServer)> {
     let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
     let csrf = value.get("csrfToken")?.as_str()?.trim();
     if csrf.is_empty() {
         return None;
     }
+    let pid = value
+        .get("pid")
+        .map(|pid| match pid {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .unwrap_or_default();
     let mut ports = ["httpsPort", "httpPort"]
         .into_iter()
         .filter_map(|key| {
@@ -115,15 +173,19 @@ fn hub_server_from_json(text: &str) -> Option<LanguageServer> {
         .collect::<Vec<_>>();
     ports.sort_unstable();
     ports.dedup();
-    (!ports.is_empty()).then_some(LanguageServer {
-        csrf: csrf.to_owned(),
-        ports,
-        extension_port: None,
-    })
+    (!ports.is_empty()).then_some((
+        pid,
+        LanguageServer {
+            csrf: csrf.to_owned(),
+            ports,
+            extension_port: None,
+            origin: RuntimeOrigin::Other,
+        },
+    ))
 }
 
 #[cfg(target_os = "windows")]
-fn discover_windows() -> Option<LanguageServer> {
+fn windows_processes() -> Vec<ProcessEntry> {
     let script = r#"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [Console]::OutputEncoding
@@ -139,7 +201,7 @@ $items = Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'language
             }
         })
     }
-    [pscustomobject]@{ command=$_.CommandLine; ports=@($ports) }
+    [pscustomobject]@{ pid=$pidValue; command=$_.CommandLine; ports=@($ports) }
 }
 ConvertTo-Json -InputObject @($items) -Compress -Depth 4
 "#;
@@ -153,12 +215,100 @@ ConvertTo-Json -InputObject @($items) -Compress -Depth 4
         ]),
         DISCOVERY_TIMEOUT,
     )
-    .ok()?;
+    .ok();
+    let Some(output) = output else {
+        return Vec::new();
+    };
     if !output.status.success() {
-        return None;
+        return Vec::new();
     }
-    let values = parse_windows_processes(&output.stdout)?;
-    language_server_from_processes(values)
+    let Some(values) = parse_windows_processes(&output.stdout) else {
+        return Vec::new();
+    };
+    values
+        .iter()
+        .filter_map(|value| {
+            Some(ProcessEntry {
+                pid: value.get("pid")?.as_u64()?.to_string(),
+                command: value.get("command")?.as_str()?.to_owned(),
+                ports: value
+                    .get("ports")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|port| port.as_u64().and_then(|port| u16::try_from(port).ok()))
+                    .filter(|port| *port > 0)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// A running process that can host a language server.
+#[derive(Debug, Clone)]
+struct ProcessEntry {
+    pid: String,
+    command: String,
+    ports: Vec<u16>,
+}
+
+#[cfg(not(target_os = "windows"))]
+fn unix_processes() -> Vec<ProcessEntry> {
+    #[cfg(target_os = "macos")]
+    let ps_program = "/bin/ps";
+    #[cfg(not(target_os = "macos"))]
+    let ps_program = "ps";
+    let output = output_with_timeout(
+        background_command(ps_program).args(["-ax", "-o", "pid=,command="]),
+        DISCOVERY_TIMEOUT,
+    )
+    .ok();
+    let Some(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let Ok(text) = String::from_utf8(output.stdout) else {
+        return Vec::new();
+    };
+    parse_process_list(&text)
+}
+
+#[cfg(any(test, not(target_os = "windows")))]
+fn parse_process_list(text: &str) -> Vec<ProcessEntry> {
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            let split = trimmed.find(char::is_whitespace)?;
+            let pid = trimmed[..split].parse::<u32>().ok()?.to_string();
+            Some(ProcessEntry {
+                pid,
+                command: trimmed[split..].trim().to_owned(),
+                ports: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+/// Runtimes that still pass their token and port on the command line.
+fn legacy_servers(processes: &[ProcessEntry]) -> Vec<LanguageServer> {
+    let mut servers = Vec::new();
+    for options in DISCOVERY_OPTIONS {
+        for candidate in ranked_candidates(processes, options) {
+            let mut ports = candidate.ports.clone();
+            if ports.is_empty() {
+                ports = listening_ports(&candidate.pid);
+            }
+            if let Some(mut server) =
+                server_from_command(&candidate.command, ports, options, &candidate.pid)
+            {
+                server.origin = origin_for_command(&candidate.command);
+                servers.push(server);
+                break;
+            }
+        }
+    }
+    servers
 }
 
 #[cfg(any(test, target_os = "windows"))]
@@ -201,48 +351,20 @@ fn language_server_from_processes(values: Vec<serde_json::Value>) -> Option<Lang
     None
 }
 
-#[cfg(not(target_os = "windows"))]
-fn discover_unix() -> Option<LanguageServer> {
-    #[cfg(target_os = "macos")]
-    let ps_program = "/bin/ps";
-    #[cfg(not(target_os = "macos"))]
-    let ps_program = "ps";
-    let output = output_with_timeout(
-        background_command(ps_program).args(["-ax", "-o", "pid=,command="]),
-        DISCOVERY_TIMEOUT,
-    )
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
-    for options in DISCOVERY_OPTIONS {
-        for candidate in ranked_candidates(&text, options) {
-            let ports = listening_ports(&candidate.pid);
-            if let Some(server) =
-                server_from_command(&candidate.command, ports, options, &candidate.pid)
-            {
-                return Some(server);
-            }
-        }
-    }
-    None
-}
-
 #[cfg(any(test, not(target_os = "windows")))]
-fn ranked_candidates(output: &str, options: DiscoveryOptions) -> Vec<ProcessCandidate> {
-    let mut candidates = output
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            let split = trimmed.find(char::is_whitespace)?;
-            let pid = trimmed[..split].parse::<u32>().ok()?.to_string();
-            let command = trimmed[split..].trim();
-            let rank = marker_rank(command, options)?;
+fn ranked_candidates(
+    processes: &[ProcessEntry],
+    options: DiscoveryOptions,
+) -> Vec<ProcessCandidate> {
+    let mut candidates = processes
+        .iter()
+        .filter_map(|entry| {
+            let rank = marker_rank(&entry.command, options)?;
             Some(ProcessCandidate {
-                pid,
-                command: command.to_owned(),
+                pid: entry.pid.clone(),
+                command: entry.command.clone(),
                 rank,
+                ports: entry.ports.clone(),
             })
         })
         .collect::<Vec<_>>();
@@ -275,6 +397,7 @@ fn server_from_command(
         csrf,
         ports,
         extension_port,
+        origin: RuntimeOrigin::Other,
     })
 }
 
@@ -557,10 +680,11 @@ mod tests {
     use crate::providers::antigravity::mapper::parse_quota_summary;
 
     use super::{
-        command_matches_process, extract_env_token, extract_flag, hub_file_server,
-        hub_server_from_json, language_server_from_processes, marker_rank, parse_lsof_ports,
-        parse_proc_net_ports, parse_windows_processes, ranked_candidates, server_from_command,
-        DiscoveryOptions, LanguageServer, CSRF_ENV_VAR, DISCOVERY_OPTIONS,
+        command_matches_process, extract_env_token, extract_flag, hub_file_servers,
+        hub_server_from_json, language_server_from_processes, marker_rank, origin_for_command,
+        parse_lsof_ports, parse_proc_net_ports, parse_process_list, parse_windows_processes,
+        ranked_candidates, server_from_command, DiscoveryOptions, LanguageServer, RuntimeOrigin,
+        CSRF_ENV_VAR, DISCOVERY_OPTIONS,
     };
 
     #[test]
@@ -672,7 +796,7 @@ mod tests {
             10 /opt/antigravity/language_server --csrf_token path
             11 /opt/bin/language_server --override_ide_name antigravity --csrf_token exact
         "#;
-        let candidates = ranked_candidates(output, DISCOVERY_OPTIONS[0]);
+        let candidates = ranked_candidates(&parse_process_list(output), DISCOVERY_OPTIONS[0]);
 
         assert_eq!(candidates.len(), 2);
         assert_eq!(candidates[0].pid, "11");
@@ -761,12 +885,24 @@ mod tests {
         assert_eq!(server.extension_port, extension_port);
     }
 
+    /// Builds a home directory holding one descriptor file per given body.
+    fn descriptor_home(bodies: &[&str]) -> std::path::PathBuf {
+        let home = tempdir().expect("temp home");
+        let daemon = home.path().join(".gemini/antigravity/daemon");
+        fs::create_dir_all(&daemon).expect("daemon dir");
+        for (index, body) in bodies.iter().enumerate() {
+            fs::write(daemon.join(format!("hub_{index}.json")), body).expect("write descriptor");
+        }
+        home.keep()
+    }
+
     #[test]
     fn hub_descriptor_parses_ports_and_csrf() {
-        let server = hub_server_from_json(
+        let (pid, server) = hub_server_from_json(
             r#"{"pid":55044,"httpsPort":51729,"httpPort":51730,"lsVersion":"2.37.0","csrfToken":"hub-uuid-token"}"#,
         )
         .unwrap();
+        assert_eq!(pid, "55044");
         assert_language_server(server, "hub-uuid-token", &[51729, 51730], None);
     }
 
@@ -779,18 +915,22 @@ mod tests {
     }
 
     #[test]
-    fn hub_files_prefer_the_newest_descriptor_and_skip_broken_ones() {
+    fn hub_files_keep_every_runtime_and_skip_broken_ones() {
         let home = tempdir().expect("temp home");
         let daemon = home.path().join(".gemini/antigravity/daemon");
         fs::create_dir_all(&daemon).expect("daemon dir");
         let old = daemon.join("hub_100.json");
         let broken = daemon.join("hub_200.json");
         let fresh = daemon.join("hub_300.json");
-        fs::write(&old, r#"{"csrfToken":"old","httpsPort":1,"httpPort":2}"#).unwrap();
+        fs::write(
+            &old,
+            r#"{"pid":1,"csrfToken":"old","httpsPort":1,"httpPort":2}"#,
+        )
+        .unwrap();
         fs::write(&broken, "{").unwrap();
         fs::write(
             &fresh,
-            r#"{"csrfToken":"fresh","httpsPort":5,"httpPort":6}"#,
+            r#"{"pid":2,"csrfToken":"fresh","httpsPort":5,"httpPort":6}"#,
         )
         .unwrap();
         let stamp = |path: &Path, seconds: u64| {
@@ -808,8 +948,47 @@ mod tests {
         stamp(&broken, 300);
         stamp(&fresh, 100);
 
-        let server = hub_file_server(home.path()).expect("newest valid descriptor wins");
-        assert_language_server(server, "fresh", &[5, 6], None);
+        let servers = hub_file_servers(home.path(), &[]);
+        assert_eq!(servers.len(), 2);
+        // The newest descriptor comes first.
+        assert_language_server(servers[0].clone(), "fresh", &[5, 6], None);
+        assert_language_server(servers[1].clone(), "old", &[1, 2], None);
+    }
+
+    #[test]
+    fn a_runtime_is_classified_by_the_executable_it_runs_from() {
+        let antigravity_app =
+            "/Applications/Antigravity.app/Contents/Resources/bin/language_server";
+        let ide_runtime = "/Users/tester/.gemini/bin/agy --hub --hub-port=52957";
+        assert_eq!(
+            origin_for_command(antigravity_app),
+            RuntimeOrigin::AntigravityApp
+        );
+        assert_eq!(origin_for_command(ide_runtime), RuntimeOrigin::Other);
+    }
+
+    #[test]
+    fn a_descriptor_takes_the_origin_of_its_own_process() {
+        let processes = parse_process_list(
+            "55044 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone\n62047 /Users/tester/.gemini/bin/agy --hub --hub-port=52957\n",
+        );
+        let servers = hub_file_servers(
+            &descriptor_home(&[
+                r#"{"pid":55044,"httpsPort":1,"httpPort":2,"csrfToken":"a"}"#,
+                r#"{"pid":62047,"httpsPort":3,"httpPort":4,"csrfToken":"b"}"#,
+            ]),
+            &processes,
+        );
+        let antigravity = servers
+            .iter()
+            .find(|server| server.csrf == "a")
+            .expect("antigravity runtime");
+        let other = servers
+            .iter()
+            .find(|server| server.csrf == "b")
+            .expect("other runtime");
+        assert_eq!(antigravity.origin, RuntimeOrigin::AntigravityApp);
+        assert_eq!(other.origin, RuntimeOrigin::Other);
     }
 
     #[test]
@@ -834,7 +1013,10 @@ mod tests {
         )
         .unwrap();
 
-        let server = hub_file_server(home.path()).expect("hub descriptor");
+        let server = hub_file_servers(home.path(), &[])
+            .into_iter()
+            .next()
+            .expect("hub descriptor");
         let client = AntigravityClient::new().expect("client");
         let body = client
             .call_language_server(&server, "RetrieveUserQuotaSummary")

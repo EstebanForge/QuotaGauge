@@ -11,7 +11,7 @@ use crate::models::{MetricDefinition, MetricSection, ProviderDefinition, Provide
 use self::{
     cli::CliQuota,
     client::AntigravityClient,
-    discovery::discover,
+    discovery::discover_all,
     mapper::{
         build_legacy_quotas, parse_command_model_configs, parse_plan, parse_quota_summary,
         parse_user_status,
@@ -90,64 +90,93 @@ impl AntigravityProvider {
     }
 
     fn refresh_inner(&self) -> Result<ProviderSnapshot, AntigravityError> {
-        if let Some(server) = discover() {
+        let mut cli_signed_out = false;
+        let cli_quotas = match cli::quota_summary() {
+            CliQuota::Quotas(quotas) => Some(quotas),
+            CliQuota::SignedOut => {
+                cli_signed_out = true;
+                None
+            }
+            CliQuota::NotInstalled | CliQuota::Unavailable => None,
+        };
+        let servers = discover_all();
+        // Only a runtime knows the plan of the account, so it is asked even when
+        // the CLI answered the quota.
+        let plan = servers
+            .iter()
+            .find_map(|server| self.plan_from_server(server));
+        if let Some(quotas) = cli_quotas {
             crate::app_debug!(
                 "antigravity",
-                "language server discovered (ports={:?})",
-                server.ports
+                "cli summary quotas: [{}]",
+                quota_outline(&quotas)
             );
-            if let Some(summary) = self
-                .client
-                .call_language_server(&server, "RetrieveUserQuotaSummary")
-            {
-                if let Some(quotas) = parse_quota_summary(&summary) {
-                    crate::app_debug!(
-                        "antigravity",
-                        "language server summary quotas: [{}]",
-                        quota_outline(&quotas)
-                    );
-                    let plan = self
-                        .client
-                        .call_language_server(&server, "GetUserStatus")
-                        .as_ref()
-                        .and_then(parse_plan);
-                    return Ok(snapshot(plan, quotas));
-                }
-            }
-
-            if let Some(status) = self.client.call_language_server(&server, "GetUserStatus") {
-                if let Some((plan, configs)) = parse_user_status(&status) {
-                    let quotas = build_legacy_quotas(configs);
-                    if !quotas.is_empty() {
-                        return Ok(snapshot(plan, quotas));
-                    }
-                }
-                if let Some(configs) = self
-                    .client
-                    .call_language_server(&server, "GetCommandModelConfigs")
-                    .as_ref()
-                    .and_then(parse_command_model_configs)
-                {
-                    let quotas = build_legacy_quotas(configs);
-                    if !quotas.is_empty() {
-                        return Ok(snapshot(None, quotas));
-                    }
-                }
+            return Ok(snapshot(plan, quotas));
+        }
+        for server in &servers {
+            if let Some(snapshot) = self.snapshot_from_server(server) {
+                return Ok(snapshot);
             }
         }
+        Err(if cli_signed_out {
+            AntigravityError::NotSignedIn
+        } else {
+            AntigravityError::Unavailable
+        })
+    }
 
-        match cli::quota_summary() {
-            CliQuota::Quotas(quotas) => {
+    /// The plan of the signed-in account. Only a runtime knows it.
+    fn plan_from_server(&self, server: &discovery::LanguageServer) -> Option<String> {
+        self.client
+            .call_language_server(server, "GetUserStatus")
+            .as_ref()
+            .and_then(parse_plan)
+    }
+
+    /// Asks one local runtime for the quota and the plan it belongs to.
+    fn snapshot_from_server(&self, server: &discovery::LanguageServer) -> Option<ProviderSnapshot> {
+        crate::app_debug!(
+            "antigravity",
+            "language server discovered (ports={:?}, origin={:?})",
+            server.ports,
+            server.origin
+        );
+        if let Some(summary) = self
+            .client
+            .call_language_server(server, "RetrieveUserQuotaSummary")
+        {
+            if let Some(quotas) = parse_quota_summary(&summary) {
                 crate::app_debug!(
                     "antigravity",
-                    "cli summary quotas: [{}]",
+                    "language server summary quotas: [{}]",
                     quota_outline(&quotas)
                 );
-                Ok(snapshot(None, quotas))
+                let plan = self
+                    .client
+                    .call_language_server(server, "GetUserStatus")
+                    .as_ref()
+                    .and_then(parse_plan);
+                return Some(snapshot(plan, quotas));
             }
-            CliQuota::SignedOut | CliQuota::NotInstalled => Err(AntigravityError::NotSignedIn),
-            CliQuota::Unavailable => Err(AntigravityError::Unavailable),
         }
+
+        let status = self.client.call_language_server(server, "GetUserStatus")?;
+        if let Some((plan, configs)) = parse_user_status(&status) {
+            let quotas = build_legacy_quotas(configs);
+            if !quotas.is_empty() {
+                return Some(snapshot(plan, quotas));
+            }
+        }
+        let configs = self
+            .client
+            .call_language_server(server, "GetCommandModelConfigs")
+            .as_ref()
+            .and_then(parse_command_model_configs)?;
+        let quotas = build_legacy_quotas(configs);
+        if quotas.is_empty() {
+            return None;
+        }
+        Some(snapshot(None, quotas))
     }
 }
 
@@ -184,7 +213,7 @@ impl crate::providers::UsageProvider for AntigravityProvider {
     }
 
     fn has_local_credentials(&self) -> bool {
-        has_refresh_source(discover().is_some(), || cli::command_path().is_some())
+        has_refresh_source(!discover_all().is_empty(), || cli::command_path().is_some())
     }
 
     fn refresh(&self) -> Result<ProviderSnapshot, crate::providers::ProviderError> {

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::models::QuotaWindow;
 
-use super::mapper::parse_agy_quota_report;
+use super::mapper::{parse_agy_quota_report, parse_agy_quota_text};
 
 /// The Antigravity CLI answers a print command in seconds when it is signed in,
 /// but it can also wait for a model when the session is stale.
@@ -33,16 +33,18 @@ pub(crate) fn quota_summary() -> CliQuota {
 }
 
 pub(crate) fn quota_summary_at(path: &Path) -> CliQuota {
-    crate::app_debug!("antigravity", "asking the Antigravity CLI for the quota");
-    let output = crate::child_process::output_with_timeout(
-        crate::child_process::background_command(path).args([
-            "-p",
-            "/quota",
-            "--output-format",
-            "json",
-        ]),
-        CLI_TIMEOUT,
+    crate::app_debug!(
+        "antigravity",
+        "asking the Antigravity CLI for the quota ({})",
+        path.display()
     );
+    let guard = OpenerGuard::install();
+    let mut command = crate::child_process::background_command(path);
+    command.args(["-p", "/quota", "--output-format", "json"]);
+    if let Some(guard) = guard.as_ref() {
+        command.env("PATH", guard.path_with(&command));
+    }
+    let output = crate::child_process::output_with_timeout(&mut command, CLI_TIMEOUT);
     let Ok(output) = output else {
         crate::app_debug!("antigravity", "the Antigravity CLI did not answer");
         return CliQuota::Unavailable;
@@ -55,8 +57,9 @@ pub(crate) fn quota_summary_at(path: &Path) -> CliQuota {
     if !output.status.success() {
         crate::app_debug!(
             "antigravity",
-            "the Antigravity CLI exited with status {}",
-            output.status
+            "the Antigravity CLI exited with status {} and said: {}",
+            output.status,
+            stderr.lines().next().unwrap_or_default()
         );
         return CliQuota::Unavailable;
     }
@@ -64,15 +67,85 @@ pub(crate) fn quota_summary_at(path: &Path) -> CliQuota {
         crate::app_debug!("antigravity", "the Antigravity CLI returned malformed JSON");
         return CliQuota::Unavailable;
     };
+    if let Some(error) = report.get("error").and_then(|error| error.as_str()) {
+        if is_sign_in_error(error) {
+            return CliQuota::SignedOut;
+        }
+        crate::app_debug!(
+            "antigravity",
+            "the Antigravity CLI reported an error: {}",
+            error
+        );
+        return CliQuota::Unavailable;
+    }
     match parse_agy_quota_report(&report) {
         Some(quotas) => CliQuota::Quotas(quotas),
         None => {
-            crate::app_debug!(
-                "antigravity",
-                "the Antigravity CLI returned no quota summary"
-            );
-            CliQuota::Unavailable
+            let text = report
+                .get("response")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            match parse_agy_quota_text(text) {
+                Some(quotas) => CliQuota::Quotas(quotas),
+                None => {
+                    crate::app_debug!(
+                        "antigravity",
+                        "the Antigravity CLI returned no quota summary (status={:?}, error={:?}, response={:?})",
+                        report.get("status").and_then(|value| value.as_str()),
+                        report.get("error").and_then(|value| value.as_str()),
+                        text.chars().take(200).collect::<String>()
+                    );
+                    CliQuota::Unavailable
+                }
+            }
         }
+    }
+}
+
+/// Keeps the CLI from opening a sign-in browser.
+///
+/// A signed-out CLI prints a login URL and waits for the browser round trip,
+/// which would hang a background refresh and pop a window on the user's screen.
+struct OpenerGuard {
+    directory: PathBuf,
+}
+
+impl OpenerGuard {
+    fn install() -> Option<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("quotagauge-agy-")
+            .tempdir()
+            .ok()?;
+        let directory = directory.keep();
+        for name in ["open", "xdg-open"] {
+            let stub = directory.join(name);
+            if std::fs::write(&stub, "#!/bin/sh\nexit 1\n").is_err() {
+                continue;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+        Some(Self { directory })
+    }
+
+    /// The PATH the child sees, with the stubs in front.
+    fn path_with(&self, command: &std::process::Command) -> String {
+        let inherited = command
+            .get_envs()
+            .find(|(key, _)| *key == std::ffi::OsStr::new("PATH"))
+            .and_then(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+            .or_else(|| std::env::var("PATH").ok())
+            .unwrap_or_default();
+        format!("{}:{}", self.directory.display(), inherited)
+    }
+}
+
+impl Drop for OpenerGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
     }
 }
 
@@ -226,6 +299,24 @@ JSON
             assert!(path.is_absolute());
             assert!(path.is_file());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_opener_guard_blocks_the_sign_in_browser() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let guard = super::OpenerGuard::install().expect("guard");
+        let stub = guard.directory.join("open");
+        assert!(stub.is_file());
+        let mode = std::fs::metadata(&stub)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o100, 0o100, "the stub must be executable");
+        let output = std::process::Command::new(&stub).output();
+        assert!(output.is_ok());
+        assert_eq!(output.expect("run").status.code(), Some(1));
     }
 
     #[cfg(unix)]
