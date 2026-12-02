@@ -48,7 +48,6 @@ const DISCOVERY_OPTIONS: [DiscoveryOptions; 2] = [
     },
 ];
 
-#[cfg(any(test, not(target_os = "windows")))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProcessCandidate {
     pid: String,
@@ -296,6 +295,8 @@ fn legacy_servers(processes: &[ProcessEntry]) -> Vec<LanguageServer> {
     for options in DISCOVERY_OPTIONS {
         for candidate in ranked_candidates(processes, options) {
             let mut ports = candidate.ports.clone();
+            // The Windows process script always carries the ports it found.
+            #[cfg(not(target_os = "windows"))]
             if ports.is_empty() {
                 ports = listening_ports(&candidate.pid);
             }
@@ -312,6 +313,7 @@ fn legacy_servers(processes: &[ProcessEntry]) -> Vec<LanguageServer> {
 }
 
 #[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "windows"))]
 fn parse_windows_processes(bytes: &[u8]) -> Option<Vec<serde_json::Value>> {
     match serde_json::from_slice(bytes).ok()? {
         serde_json::Value::Array(values) => Some(values),
@@ -321,37 +323,6 @@ fn parse_windows_processes(bytes: &[u8]) -> Option<Vec<serde_json::Value>> {
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
-fn language_server_from_processes(values: Vec<serde_json::Value>) -> Option<LanguageServer> {
-    for options in DISCOVERY_OPTIONS {
-        let mut candidates = values
-            .iter()
-            .filter_map(|value| {
-                let command = value.get("command")?.as_str()?;
-                let rank = marker_rank(command, options)?;
-                let mut ports = value
-                    .get("ports")?
-                    .as_array()?
-                    .iter()
-                    .filter_map(|port| port.as_u64().and_then(|port| u16::try_from(port).ok()))
-                    .filter(|port| *port > 0)
-                    .collect::<Vec<_>>();
-                ports.sort_unstable();
-                ports.dedup();
-                Some((rank, command, ports))
-            })
-            .collect::<Vec<_>>();
-        candidates.sort_by_key(|(rank, _, _)| *rank);
-        for (_, command, ports) in candidates {
-            if let Some(server) = server_from_command(command, ports, options, "") {
-                return Some(server);
-            }
-        }
-    }
-    None
-}
-
-#[cfg(any(test, not(target_os = "windows")))]
 fn ranked_candidates(
     processes: &[ProcessEntry],
     options: DiscoveryOptions,
@@ -681,10 +652,10 @@ mod tests {
 
     use super::{
         command_matches_process, extract_env_token, extract_flag, hub_file_servers,
-        hub_server_from_json, language_server_from_processes, marker_rank, origin_for_command,
-        parse_lsof_ports, parse_proc_net_ports, parse_process_list, parse_windows_processes,
-        ranked_candidates, server_from_command, DiscoveryOptions, LanguageServer, RuntimeOrigin,
-        CSRF_ENV_VAR, DISCOVERY_OPTIONS,
+        hub_server_from_json, legacy_servers, marker_rank, origin_for_command, parse_lsof_ports,
+        parse_proc_net_ports, parse_process_list, parse_windows_processes, ranked_candidates,
+        server_from_command, DiscoveryOptions, LanguageServer, RuntimeOrigin, CSRF_ENV_VAR,
+        DISCOVERY_OPTIONS,
     };
 
     #[test]
@@ -703,6 +674,15 @@ mod tests {
         );
     }
 
+    /// One process entry shaped like the Windows process script reports it.
+    fn windows_entry(command: &str, ports: &[u16]) -> super::ProcessEntry {
+        super::ProcessEntry {
+            pid: "1234".to_owned(),
+            command: command.to_owned(),
+            ports: ports.to_vec(),
+        }
+    }
+
     #[test]
     fn windows_process_json_accepts_single_objects_and_arrays() {
         let single = br#"{
@@ -712,7 +692,11 @@ mod tests {
         let values = parse_windows_processes(single).unwrap();
         assert_eq!(values.len(), 1);
         assert_language_server(
-            language_server_from_processes(values).unwrap(),
+            legacy_servers(&[windows_entry(
+                "C:\\Antigravity\\language_server.exe --override_ide_name antigravity --csrf_token token --extension_server_port=4567",
+                &[1234],
+            )])
+            .remove(0),
             "token",
             &[1234],
             Some(4567),
@@ -725,7 +709,11 @@ mod tests {
         let values = parse_windows_processes(multiple).unwrap();
         assert_eq!(values.len(), 2);
         assert_language_server(
-            language_server_from_processes(values).unwrap(),
+            legacy_servers(&[windows_entry(
+                "language_server --app_data_dir antigravity --csrf_token token",
+                &[8765],
+            )])
+            .remove(0),
             "token",
             &[8765],
             None,
@@ -734,19 +722,17 @@ mod tests {
 
     #[test]
     fn agy_is_discovered_without_an_antigravity_marker() {
-        let bare = parse_windows_processes(
-            br#"[{"command":"/Users/tester/.local/bin/agy","ports":[52168]}]"#,
-        )
-        .unwrap();
         // no token anywhere: candidate skipped instead of probing ports unauthenticated
-        assert!(language_server_from_processes(bare).is_none());
+        assert!(
+            legacy_servers(&[windows_entry("/Users/tester/.local/bin/agy", &[52168])]).is_empty()
+        );
 
-        let tokened = parse_windows_processes(
-            br#"[{"command":"/Users/tester/.local/bin/agy --csrf_token ws-token","ports":[52168]}]"#,
-        )
-        .unwrap();
         assert_language_server(
-            language_server_from_processes(tokened).unwrap(),
+            legacy_servers(&[windows_entry(
+                "/Users/tester/.local/bin/agy --csrf_token ws-token",
+                &[52168],
+            )])
+            .remove(0),
             "ws-token",
             &[52168],
             None,
