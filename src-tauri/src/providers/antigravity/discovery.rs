@@ -1,5 +1,6 @@
 #[cfg(any(test, target_os = "linux"))]
 use std::collections::HashSet;
+use std::fs;
 use std::time::Duration;
 
 use crate::child_process::{background_command, output_with_timeout};
@@ -45,6 +46,11 @@ struct ProcessCandidate {
 }
 
 pub fn discover() -> Option<LanguageServer> {
+    if let Some(home) = hub_home_dir() {
+        if let Some(server) = hub_file_server(&home) {
+            return Some(server);
+        }
+    }
     #[cfg(target_os = "windows")]
     {
         discover_windows()
@@ -53,6 +59,67 @@ pub fn discover() -> Option<LanguageServer> {
     {
         discover_unix()
     }
+}
+
+fn hub_home_dir() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    let raw = std::env::var_os("USERPROFILE");
+    #[cfg(not(target_os = "windows"))]
+    let raw = std::env::var_os("HOME");
+    raw.map(std::path::PathBuf::from)
+        .filter(|home| !home.as_os_str().is_empty())
+}
+
+fn hub_file_server(home: &std::path::Path) -> Option<LanguageServer> {
+    // LS 2.37.0 stopped passing --csrf_token on argv and now publishes ports and the
+    // token in daemon descriptors under ~/.gemini/antigravity/daemon/.
+    let mut descriptors = fs::read_dir(home.join(".gemini/antigravity/daemon"))
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("hub_") && name.ends_with(".json")
+        })
+        .filter_map(|entry| {
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, entry.path()))
+        })
+        .collect::<Vec<_>>();
+    descriptors.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    for (_, path) in descriptors {
+        if let Ok(text) = fs::read_to_string(&path) {
+            if let Some(server) = hub_server_from_json(&text) {
+                return Some(server);
+            }
+        }
+    }
+    None
+}
+
+fn hub_server_from_json(text: &str) -> Option<LanguageServer> {
+    let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let csrf = value.get("csrfToken")?.as_str()?.trim();
+    if csrf.is_empty() {
+        return None;
+    }
+    let mut ports = ["httpsPort", "httpPort"]
+        .into_iter()
+        .filter_map(|key| {
+            value
+                .get(key)?
+                .as_u64()
+                .and_then(|port| u16::try_from(port).ok())
+        })
+        .filter(|port| *port > 0)
+        .collect::<Vec<_>>();
+    ports.sort_unstable();
+    ports.dedup();
+    (!ports.is_empty()).then_some(LanguageServer {
+        csrf: csrf.to_owned(),
+        ports,
+        extension_port: None,
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -477,12 +544,23 @@ fn parse_lsof_ports(output: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::fs::{self, File, FileTimes};
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::thread;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use tempfile::tempdir;
+
+    use crate::providers::antigravity::client::AntigravityClient;
+    use crate::providers::antigravity::mapper::parse_quota_summary;
 
     use super::{
-        command_matches_process, extract_env_token, extract_flag, language_server_from_processes,
-        marker_rank, parse_lsof_ports, parse_proc_net_ports, parse_windows_processes,
-        ranked_candidates, server_from_command, DiscoveryOptions, LanguageServer, CSRF_ENV_VAR,
-        DISCOVERY_OPTIONS,
+        command_matches_process, extract_env_token, extract_flag, hub_file_server,
+        hub_server_from_json, language_server_from_processes, marker_rank, parse_lsof_ports,
+        parse_proc_net_ports, parse_windows_processes, ranked_candidates, server_from_command,
+        DiscoveryOptions, LanguageServer, CSRF_ENV_VAR, DISCOVERY_OPTIONS,
     };
 
     #[test]
@@ -681,5 +759,128 @@ mod tests {
         assert_eq!(server.csrf, csrf);
         assert_eq!(server.ports, ports);
         assert_eq!(server.extension_port, extension_port);
+    }
+
+    #[test]
+    fn hub_descriptor_parses_ports_and_csrf() {
+        let server = hub_server_from_json(
+            r#"{"pid":55044,"httpsPort":51729,"httpPort":51730,"lsVersion":"2.37.0","csrfToken":"hub-uuid-token"}"#,
+        )
+        .unwrap();
+        assert_language_server(server, "hub-uuid-token", &[51729, 51730], None);
+    }
+
+    #[test]
+    fn hub_descriptor_without_csrf_or_usable_ports_is_rejected() {
+        assert!(hub_server_from_json(r#"{"httpsPort":51729,"httpPort":51730}"#).is_none());
+        assert!(hub_server_from_json(r#"{"csrfToken":"  ","httpsPort":1,"httpPort":2}"#).is_none());
+        assert!(hub_server_from_json(r#"{"csrfToken":"t","httpsPort":0,"httpPort":0}"#).is_none());
+        assert!(hub_server_from_json("not json").is_none());
+    }
+
+    #[test]
+    fn hub_files_prefer_the_newest_descriptor_and_skip_broken_ones() {
+        let home = tempdir().expect("temp home");
+        let daemon = home.path().join(".gemini/antigravity/daemon");
+        fs::create_dir_all(&daemon).expect("daemon dir");
+        let old = daemon.join("hub_100.json");
+        let broken = daemon.join("hub_200.json");
+        let fresh = daemon.join("hub_300.json");
+        fs::write(&old, r#"{"csrfToken":"old","httpsPort":1,"httpPort":2}"#).unwrap();
+        fs::write(&broken, "{").unwrap();
+        fs::write(
+            &fresh,
+            r#"{"csrfToken":"fresh","httpsPort":5,"httpPort":6}"#,
+        )
+        .unwrap();
+        let stamp = |path: &Path, seconds: u64| {
+            let file = File::options()
+                .write(true)
+                .open(path)
+                .expect("open for times");
+            file.set_times(
+                FileTimes::new()
+                    .set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000 + seconds)),
+            )
+            .expect("set times");
+        };
+        stamp(&old, 0);
+        stamp(&broken, 300);
+        stamp(&fresh, 100);
+
+        let server = hub_file_server(home.path()).expect("newest valid descriptor wins");
+        assert_language_server(server, "fresh", &[5, 6], None);
+    }
+
+    #[test]
+    fn hub_discovery_feeds_the_language_server_quota_read() {
+        // Captured from a live LS 2.37.0 RetrieveUserQuotaSummary: the values the
+        // official app shows while the cloud fallback of the stale mirror account
+        // reported every pool untouched.
+        let summary = r#"{"response":{"groups":[
+            {"displayName":"Gemini Models","buckets":[
+                {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.64855975,"resetTime":"2026-12-08T10:48:06Z"},
+                {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.617028,"resetTime":"2026-12-02T15:28:26Z"}]},
+            {"displayName":"Claude and GPT models","buckets":[
+                {"bucketId":"3p-weekly","window":"weekly","remainingFraction":1},
+                {"bucketId":"3p-5h","window":"5h","remainingFraction":1}]}]}}"#;
+        let port = serve_https_then_http(summary);
+        let home = tempdir().expect("temp home");
+        let daemon = home.path().join(".gemini/antigravity/daemon");
+        fs::create_dir_all(&daemon).expect("daemon dir");
+        fs::write(
+            daemon.join("hub_51730.json"),
+            format!(r#"{{"httpsPort":0,"httpPort":{port},"csrfToken":"hub-csrf"}}"#),
+        )
+        .unwrap();
+
+        let server = hub_file_server(home.path()).expect("hub descriptor");
+        let client = AntigravityClient::new().expect("client");
+        let body = client
+            .call_language_server(&server, "RetrieveUserQuotaSummary")
+            .expect("language server should answer over http");
+        let quotas = parse_quota_summary(&body).expect("quotas");
+
+        assert_eq!(
+            quotas
+                .iter()
+                .map(|quota| quota.id.as_str())
+                .collect::<Vec<_>>(),
+            ["geminiPro", "geminiWeekly", "claude", "claudeWeekly"]
+        );
+        assert_eq!(quotas[0].used_percent, 38.0);
+        assert_eq!(quotas[1].used_percent, 35.0);
+        assert_eq!(quotas[2].used_percent, 0.0);
+        assert_eq!(quotas[3].used_percent, 0.0);
+    }
+
+    // call_language_server probes https before http on every port; a plain-HTTP mock
+    // must therefore absorb one aborted TLS attempt before the http one lands.
+    fn serve_https_then_http(body: &str) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("mock listener should bind");
+        let port = listener.local_addr().expect("bound port").port();
+        let body = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0_u8; 16];
+                let Ok(read) = stream.read(&mut request) else {
+                    continue;
+                };
+                // 0x16 is the TLS handshake record type; an aborted ClientHello
+                // must consume this accept and let the next one reach the http probe.
+                if read > 0 && request[0] == 0x16 {
+                    continue;
+                }
+                let _ = stream.write_all(body.as_bytes());
+                break;
+            }
+        });
+        port
     }
 }

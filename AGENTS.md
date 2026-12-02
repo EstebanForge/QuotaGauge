@@ -175,11 +175,17 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   `jetski-standalone-oauth-token`, owned keychain mirror (`xyz.actitud.quotagauge.antigravity`,
   only while the foreign item still exists), foreign `gemini` keychain item last — that item
   belongs to the agy CLI stack and macOS resets its access grant on every rotation the Gemini
-  desktop app makes, so each read can prompt; the mirror avoids the repeat prompts. An agy
-  account switch is invisible while the mirror holds (documented limitation); `~/.gemini/oauth_creds.json` belongs to
-  Google's Gemini CLI (can be a different Google account) and is deliberately NOT a source. The
-  agy CLI's non-interactive reports are `-p /quota` and `-p /usage`; a bare word like `quota` is
-  answered as a chat prompt (slow, token-burning, no groups) and must never be spawned. Kimi
+  desktop app makes, so each read can prompt; the mirror avoids the repeat prompts. LS 2.37.0+
+  stopped passing `--csrf_token`/`--extension_server_port` on argv; it publishes ports and the
+  CSRF token in `~/.gemini/antigravity/daemon/hub_<port>.json` descriptors, which discovery reads
+  first (newest mtime wins) before falling back to the argv scan. The LS serves the account the
+  Antigravity app is signed in to, so with the app running it overrides any stale mirror account;
+  the stale mirror is only visible when the app is closed (cloud fallback then reads the mirror's
+  account, whose untouched pools show as permanently 100% left — the 2026-12 Mac incident).
+  `~/.gemini/oauth_creds.json` belongs to Google's Gemini CLI (can be a different Google account)
+  and is deliberately NOT a source. The agy CLI's non-interactive reports are `-p /quota` and
+  `-p /usage`; a bare word like `quota` is answered as a chat prompt (slow, token-burning, no
+  groups) and must never be spawned. Kimi
   newer plans return ratio pools (`limit_5h`, `limit_month_total`); the weekly window is gone from
   Kimi entirely (no `limit_7d`; the legacy `usage` weekly section is gone while the `limits`
   array still feeds the session window) and QuotaGauge maps session + monthly only.
