@@ -41,6 +41,19 @@ pub fn parse_quota_summary(value: &Value) -> Option<Vec<QuotaWindow>> {
     parse_quota_summaries(std::slice::from_ref(value))
 }
 
+/// Reads the quota from an `agy -p /quota --output-format json` report. The CLI
+/// wraps the summary in a command envelope, so the groups sit one level deeper
+/// than in a language server answer.
+pub fn parse_agy_quota_report(value: &Value) -> Option<Vec<QuotaWindow>> {
+    let command = value.get("command")?;
+    let name = command.get("name")?.as_str()?;
+    if !matches!(name, "quota" | "/quota" | "usage" | "/usage") {
+        return None;
+    }
+    let data = command.get("data")?;
+    parse_quota_summaries(std::slice::from_ref(data))
+}
+
 /// One or more `RetrieveUserQuotaSummary` bodies merged by bucket id: the first usable bucket for
 /// each id wins, because a single host can omit a whole pool (the daily host has returned only the
 /// Claude group).
@@ -181,49 +194,6 @@ pub fn parse_command_model_configs(value: &Value) -> Option<Vec<ModelConfig>> {
     )
 }
 
-pub fn parse_cloud_models(value: &Value) -> Vec<ModelConfig> {
-    let Some(models) = value.get("models").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    models
-        .iter()
-        .filter_map(|(key, model)| {
-            if model.get("isInternal").and_then(Value::as_bool) == Some(true) {
-                return None;
-            }
-            let label = model
-                .get("displayName")
-                .and_then(Value::as_str)
-                .and_then(trimmed)
-                .or_else(|| model.get("label").and_then(Value::as_str).and_then(trimmed))?;
-            let model_id = model
-                .get("model")
-                .and_then(Value::as_str)
-                .and_then(trimmed)
-                .unwrap_or(key)
-                .to_owned();
-            Some(model_config(label, Some(model_id), model.get("quotaInfo")))
-        })
-        .collect()
-}
-
-pub fn parse_quota_buckets(value: &Value) -> Vec<ModelConfig> {
-    value
-        .get("buckets")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|bucket| {
-            let id = bucket
-                .get("modelId")
-                .and_then(Value::as_str)
-                .and_then(trimmed)?
-                .to_owned();
-            Some(model_config(&id, Some(id.clone()), Some(bucket)))
-        })
-        .collect()
-}
-
 pub fn build_legacy_quotas(configs: Vec<ModelConfig>) -> Vec<QuotaWindow> {
     let mut gemini: Option<(f64, Option<chrono::DateTime<chrono::Utc>>)> = None;
     let mut claude: Option<(f64, Option<chrono::DateTime<chrono::Utc>>)> = None;
@@ -321,7 +291,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        build_legacy_quotas, parse_cloud_models, parse_command_model_configs, parse_quota_buckets,
+        build_legacy_quotas, parse_agy_quota_report, parse_command_model_configs,
         parse_quota_summaries, parse_quota_summary, parse_user_status,
     };
 
@@ -419,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn command_models_cloud_models_and_quota_buckets_share_pooling_rules() {
+    fn command_models_share_pooling_rules() {
         let command = json!({"clientModelConfigs": [
             {"label": "Claude Opus", "quotaInfo": {"remainingFraction": 0.25}}
         ]});
@@ -427,22 +397,54 @@ mod tests {
             build_legacy_quotas(parse_command_model_configs(&command).unwrap())[0].id,
             "claude"
         );
+    }
 
-        let cloud = json!({"models": {
-            "good": {"model": "MODEL_GOOD", "displayName": "Gemini 3 Pro", "quotaInfo": {"remainingFraction": 0.4}},
-            "internal": {"displayName": "Claude Internal", "isInternal": true},
-            "blacklisted": {"model": "MODEL_GOOGLE_GEMINI_2_5_PRO", "displayName": "Gemini 2.5 Pro"}
-        }});
-        let quotas = build_legacy_quotas(parse_cloud_models(&cloud));
-        assert_eq!(quotas.len(), 1);
-        assert_eq!(quotas[0].used_percent, 60.0);
+    #[test]
+    fn parses_the_agy_cli_quota_report() {
+        // Shape of `agy -p /quota --output-format json`: the summary travels inside
+        // the command envelope, not under a response object.
+        let report = json!({
+            "command": {
+                "name": "/quota",
+                "data": {
+                    "groups": [{
+                        "displayName": "Gemini Models",
+                        "buckets": [
+                            {"bucketId": "gemini-5h", "remainingFraction": 0.617028, "resetTime": "2026-12-02T15:28:26Z"},
+                            {"bucketId": "gemini-weekly", "remainingFraction": 0.64855975, "resetTime": "2026-12-08T10:48:06Z"}
+                        ]
+                    }, {
+                        "displayName": "Claude and GPT models",
+                        "buckets": [
+                            {"bucketId": "3p-5h", "remainingFraction": 1.0},
+                            {"bucketId": "3p-weekly", "remainingFraction": 1.0}
+                        ]
+                    }]
+                }
+            }
+        });
+        let quotas = parse_agy_quota_report(&report).expect("quota report");
+        assert_eq!(
+            quotas
+                .iter()
+                .map(|quota| quota.id.as_str())
+                .collect::<Vec<_>>(),
+            ["geminiPro", "geminiWeekly", "claude", "claudeWeekly"]
+        );
+        assert_eq!(quotas[0].used_percent, 38.0);
+        assert_eq!(quotas[1].used_percent, 35.0);
+        assert_eq!(quotas[2].used_percent, 0.0);
+    }
 
-        let buckets = json!({"buckets": [
-            {"modelId": "gemini-3-pro", "remainingFraction": 0.5},
-            {"modelId": "gemini-3-flash", "remainingFraction": 0.9}
-        ]});
-        let quotas = build_legacy_quotas(parse_quota_buckets(&buckets));
-        assert_eq!(quotas[0].id, "geminiPro");
-        assert_eq!(quotas[0].used_percent, 50.0);
+    #[test]
+    fn rejects_a_cli_report_that_is_not_a_quota_command() {
+        let chat = json!({"command": {"name": "chat", "data": {"groups": []}}});
+        assert!(parse_agy_quota_report(&chat).is_none());
+
+        let empty = json!({"command": {"name": "/quota", "data": {"groups": []}}});
+        assert!(parse_agy_quota_report(&empty).is_none());
+
+        let malformed = json!({"command": {"name": "/quota"}});
+        assert!(parse_agy_quota_report(&malformed).is_none());
     }
 }

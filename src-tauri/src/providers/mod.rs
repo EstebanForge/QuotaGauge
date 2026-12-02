@@ -29,15 +29,12 @@ use std::sync::Arc;
 /// so a boxed error is fine here.
 pub fn build_registry(
     storage: &Arc<Storage>,
-    app_data_dir: &std::path::Path,
 ) -> Result<Arc<ProviderRegistry>, Box<dyn std::error::Error>> {
     let mut providers = claude::runtimes(storage.clone())?;
     providers.extend(vec![
         Arc::new(codex::CodexProvider::new(storage.clone())?) as Arc<dyn UsageProvider>,
         Arc::new(cursor::CursorProvider::new()?) as Arc<dyn UsageProvider>,
-        Arc::new(antigravity::AntigravityProvider::new(
-            app_data_dir.join("antigravity").join("auth.json"),
-        )?) as Arc<dyn UsageProvider>,
+        Arc::new(antigravity::AntigravityProvider::new()?) as Arc<dyn UsageProvider>,
         Arc::new(copilot::CopilotProvider::new()?) as Arc<dyn UsageProvider>,
         Arc::new(devin::DevinProvider::new()?) as Arc<dyn UsageProvider>,
         Arc::new(grok::GrokProvider::new()?) as Arc<dyn UsageProvider>,

@@ -170,18 +170,20 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   side. Kimi: saved key/env (`KIMI_API_KEY`, `KIMI_CODE_API_KEY`) >
   `~/.kimi-code/credentials/kimi-code.json` (`expires_at` unix seconds) > `~/.pi/agent/auth.json`
   `kimi-coding` entry (`expires` unix millis) — refreshing would rotate the refresh token and break
-  the owning client's grant. Antigravity: local language-server first, then
-  `~/.gemini/antigravity-cli/antigravity-oauth-token`, `antigravity-acp/acp_token.json`,
-  `jetski-standalone-oauth-token`, owned keychain mirror (`xyz.actitud.quotagauge.antigravity`,
-  only while the foreign item still exists), foreign `gemini` keychain item last — that item
-  belongs to the agy CLI stack and macOS resets its access grant on every rotation the Gemini
-  desktop app makes, so each read can prompt; the mirror avoids the repeat prompts. LS 2.37.0+
-  stopped passing `--csrf_token`/`--extension_server_port` on argv; it publishes ports and the
-  CSRF token in `~/.gemini/antigravity/daemon/hub_<port>.json` descriptors, which discovery reads
-  first (newest mtime wins) before falling back to the argv scan. The LS serves the account the
-  Antigravity app is signed in to, so with the app running it overrides any stale mirror account;
-  the stale mirror is only visible when the app is closed (cloud fallback then reads the mirror's
-  account, whose untouched pools show as permanently 100% left — the 2026-12 Mac incident).
+  the owning client's grant. Antigravity reads NO credential at all: it uses the local language
+  server over loopback (the account the app is signed in to) and, when the app is closed, the
+  headless CLI `agy -p /quota --output-format json`. The service terms
+  (https://antigravity.google/terms, section 6) forbid using service credentials such as OAuth
+  tokens inside third-party software and forbid calling service endpoints directly, so the former
+  keychain mirror, the token cache and the cloudcode calls are gone for good.
+  `scripts/verify/verify-antigravity-local-runtime-contract.js` enforces that: it fails if the
+  antigravity provider ever mentions a token, a keychain read or a service endpoint. Do not
+  reintroduce them.
+  LS 2.37.0+ stopped passing `--csrf_token`/`--extension_server_port` on argv; it publishes ports
+  and the CSRF token in `~/.gemini/antigravity/daemon/hub_<port>.json` descriptors, which discovery
+  reads first (newest mtime wins) before falling back to the argv scan. The CLI fallback needs
+  `agy` signed in; on the Mac `agy` lives in `~/.local/bin` and is not on a non-interactive shell
+  PATH, so the lookup checks the usual install locations too.
   `~/.gemini/oauth_creds.json` belongs to Google's Gemini CLI (can be a different Google account)
   and is deliberately NOT a source. The agy CLI's non-interactive reports are `-p /quota` and
   `-p /usage`; a bare word like `quota` is answered as a chat prompt (slow, token-burning, no
