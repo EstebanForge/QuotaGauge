@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5 - 2026-12-09
+
+### Changed
+
+- The macOS build is Developer ID signed, notarized, and stapled now (identifier `xyz.actitud.quotagauge`, shared team cert): Gatekeeper opens the download with no right-click override, even offline, because the ticket rides inside the bundle. The updater tarball is built from the stapled app. `just release-macos` runs the whole leg on the dev machine; the remote macOS app workflow is gone.
+
 ## 0.6.6 - 2026-10-28
 
 ### Fixed
