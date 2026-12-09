@@ -27,16 +27,16 @@ if [[ ! -e $ICON_SRC ]]; then
 fi
 
 # Renewal nag: macOS assemblies all pass through here, so this is where an
-# aging Apple Development cert gets noticed (renewal itself is a manual,
-# Xcode-only step on free Apple IDs). The PEM is the public cert only.
-CERT_PEM=${HOME}/.local/opt/apple-dev-cert.pem
-if [[ -r $CERT_PEM ]]; then
-  end_date=$(openssl x509 -in "$CERT_PEM" -noout -enddate | cut -d= -f2)
+# aging signing cert gets noticed (renewal itself is a manual step at
+# developer.apple.com). The .cer is the public cert only.
+CERT_CER=${HOME}/Dev/Sign-Keys-Certs/xyz-actitud/developerID_application-apple.cer
+if [[ -r $CERT_CER ]]; then
+  end_date=$(openssl x509 -inform DER -in "$CERT_CER" -noout -enddate | cut -d= -f2)
   end_epoch=$(date -d "$end_date" +%s)
   days_left=$(((end_epoch - $(date +%s)) / 86400))
   if ((days_left < 60)); then
-    echo "WARNING: Apple Development cert expires in ${days_left} days ($end_date)." >&2
-    echo "Renew in Xcode > Settings > Accounts > Manage Certificates, then re-export the PEM here." >&2
+    echo "WARNING: Developer ID cert expires in ${days_left} days ($end_date)." >&2
+    echo "Renew at developer.apple.com, then re-export the p12 into ~/Dev/Sign-Keys-Certs/xyz-actitud/." >&2
   fi
 fi
 

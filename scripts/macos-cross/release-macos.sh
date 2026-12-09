@@ -17,15 +17,18 @@ export PATH
 
 OUT=${1:-${TMPDIR:-/tmp}/quotagauge-macos-release}
 SDK=${SDKROOT_OVERRIDE:-$HOME/.local/opt/macos-sdk/MacOSX.sdk}
-P12=${P12_FILE:-$HOME/Dev/Sign-Keys-Certs/apple-dev.p12}
-P12_PASS=${P12_PASSWORD_FILE:-$HOME/Dev/Sign-Keys-Certs/apple-dev.p12.pass}
+KEYS_DIR=${RELEASE_SIGN_KEYS:-$HOME/Dev/Sign-Keys-Certs/xyz-actitud}
+P12=${P12_FILE:-$KEYS_DIR/developer-id-application.p12}
+P12_PASS=${P12_PASSWORD_FILE:-$KEYS_DIR/p12-password}
+API_KEY=$KEYS_DIR/asc-api-key.json
+ENTITLEMENTS="$REPO_ROOT/scripts/macos-cross/entitlements.plist"
 UPDATER_KEY=$HOME/.tauri/quotagauge-updater.key
 
-for cmd in cargo npm node clang llvm-ar rcodesign openssl tar gh; do
+for cmd in cargo npm node clang llvm-ar rcodesign openssl zip unzip tar gh; do
   command -v "$cmd" >/dev/null || { echo "missing command: $cmd" >&2; exit 1; }
 done
 command -v ld64.lld >/dev/null || { echo "missing command: ld64.lld" >&2; exit 1; }
-for file in "$SDK/System" "$P12" "$P12_PASS" "$UPDATER_KEY" \
+for file in "$SDK/System" "$P12" "$P12_PASS" "$API_KEY" "$ENTITLEMENTS" "$UPDATER_KEY" \
   "$REPO_ROOT/src-tauri/icons/icon.icns" "$REPO_ROOT/scripts/macos-cross/bundle-app.sh"; do
   [[ -e $file ]] || { echo "missing: $file" >&2; exit 1; }
 done
@@ -61,9 +64,76 @@ echo "==> bundling and signing"
 bash scripts/macos-cross/bundle-app.sh \
   src-tauri/target/aarch64-apple-darwin/release/quotagauge "$OUT/app"
 APP="$OUT/app/QuotaGauge.app"
-rcodesign sign --timestamp-url none \
-  --p12-file "$P12" --p12-password-file "$P12_PASS" "$APP" >/dev/null
+# Hardened runtime + entitlements are required for notarization; the
+# timestamp server flakes on this host, so every rcodesign call retries.
+signed=0
+for attempt in 1 2 3 4 5; do
+  if rcodesign sign --for-notarization --code-signature-flags runtime \
+    --entitlements-xml-file "$ENTITLEMENTS" \
+    --p12-file "$P12" --p12-password-file "$P12_PASS" "$APP" >/dev/null 2>&1; then
+    signed=1
+    break
+  fi
+  echo "rcodesign sign attempt ${attempt}/5 failed (tsa/network flake); retrying" >&2
+  sleep 5
+done
+if [[ $signed -ne 1 ]]; then
+  echo "✗ signing failed for $APP" >&2
+  exit 1
+fi
 rcodesign verify "$APP/Contents/MacOS/quotagauge"
+
+echo "==> notary submission"
+ZIP="$OUT/QuotaGauge-$VERSION-macos-arm64.zip"
+(cd "$OUT/app" && zip -q -rX "$ZIP" QuotaGauge.app)
+submitted=0
+for attempt in 1 2 3 4 5; do
+  if submit_out="$(rcodesign notary-submit --api-key-file "$API_KEY" "$ZIP" 2>&1)"; then
+    submitted=1
+    break
+  fi
+  echo "notary submit attempt ${attempt}/5 failed (network flake); retrying" >&2
+  sleep 8
+done
+if [[ $submitted -ne 1 ]]; then
+  echo "${submit_out}" >&2
+  echo "✗ notary submit failed" >&2
+  exit 1
+fi
+submission_id="$(grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' <<<"$submit_out" | head -1)"
+[[ -n $submission_id ]] || { echo "${submit_out}" >&2; echo "✗ could not read submission id" >&2; exit 1; }
+echo "submission id: $submission_id"
+
+wait_ok=0
+for attempt in $(seq 1 20); do
+  if rcodesign notary-wait --api-key-file "$API_KEY" --max-wait-seconds 60 "$submission_id" >/dev/null 2>&1; then
+    wait_ok=1
+    break
+  fi
+  sleep 10
+done
+if [[ $wait_ok -ne 1 ]]; then
+  echo "✗ notary polling kept failing (network); resume later with:" >&2
+  echo "  rcodesign notary-wait --api-key-file $API_KEY $submission_id" >&2
+  exit 1
+fi
+# rcodesign prints verdicts lowercase; notary-list flakes on the same
+# network path as the submit call, so fall back to the notary-log verdict.
+final_state="$(rcodesign notary-list --api-key-file "$API_KEY" 2>/dev/null | grep "$submission_id" | awk '{print $NF}' || true)"
+if [[ -z "$final_state" ]]; then
+  final_state="$(rcodesign notary-log --api-key-file "$API_KEY" "$submission_id" 2>/dev/null | grep -o '"status": *"[^"]*"' | head -1 | sed 's/.*"status": *"\([^"]*\)".*/\1/' || true)"
+fi
+if [[ "${final_state,,}" != "accepted" ]]; then
+  rcodesign notary-log --api-key-file "$API_KEY" "$submission_id" 2>&1 | tail -40 >&2 || true
+  echo "✗ notarization verdict: ${final_state:-unknown}" >&2
+  exit 1
+fi
+echo "✓ notarization Accepted: $submission_id"
+
+# The ticket rides inside the stapled bundle; the updater tarball is built
+# from the stapled app so offline Gatekeeper checks work too.
+rcodesign staple "$APP"
+rm -f "$ZIP"
 
 TARBALL="$OUT/QuotaGauge-$VERSION-macos-arm64.tar.gz"
 tar -czf "$TARBALL" -C "$OUT/app" QuotaGauge.app
@@ -78,7 +148,6 @@ if [[ ${RELEASE_UPLOAD:-0} == 1 ]]; then
   gh release upload "$VERSION" --clobber "$TARBALL" "$TARBALL.sig"
 fi
 
-echo "==> done (v$VERSION)"
-ls -la "$TARBALL" "$TARBALL.sig"
+echo "==> done (v$VERSION)"ls -la "$TARBALL" "$TARBALL.sig"
 sha256sum "$TARBALL"
 echo "upload: RELEASE_UPLOAD=1 $0, or: gh release upload $VERSION $TARBALL $TARBALL.sig --clobber"

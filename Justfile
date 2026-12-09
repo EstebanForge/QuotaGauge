@@ -39,3 +39,8 @@ build-linux:
 
 # Local CI verification gate
 ci: verify build
+
+# Full local macOS release leg: cross-build, bundle, sign, notarize, staple,
+# updater-sign. RELEASE_UPLOAD=1 also uploads the tarball + .sig.
+release-macos:
+    ./scripts/macos-cross/release-macos.sh
