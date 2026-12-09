@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (for example v0.1.0)
+        description: Existing release tag (for example 0.1.0)
         required: true
         type: string
       verify_only:
@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ ! "$RELEASE_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Invalid release tag: $RELEASE_TAG" >&2
             exit 1
           fi
@@ -202,7 +202,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --draft \
               --verify-tag \
-              --title "QuotaGauge ${RELEASE_TAG#v}" \
+              --title "QuotaGauge ${RELEASE_TAG}" \
               --generate-notes \
               --notes $'QuotaGauge desktop release for Windows and Linux on x64/ARM64, plus a macOS Universal build.\n\nAutomatic updates are cryptographically signed. Linux in-app updates are supported by AppImage builds; Debian packages update through the package installer.'
           fi
@@ -459,7 +459,7 @@ jobs:
             release-check \
             "$GITHUB_REPOSITORY" \
             "$RELEASE_TAG" \
-            "${RELEASE_TAG#v}" \
+            "$RELEASE_TAG" \
             release-check/latest.json
           gh release upload "$RELEASE_TAG" release-check/latest.json --clobber
           gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" \

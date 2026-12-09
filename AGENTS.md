@@ -109,7 +109,7 @@ Data flow: providers -> UsageService refresh (events `usage-state`, `open-screen
   cert renews yearly without changing the team ID, so the ACLs survive renewal.
 - macOS releases have two wired paths: LOCAL (the proven default, ATTD-Zenless cross-compile +
   rcodesign sign/notarize/staple via `./scripts/macos-cross/release-macos.sh`) and REMOTE
-  (dispatch `Release` with a `v`-prefixed tag and `ENABLE_MACOS_NATIVE_SIGNING=true`: the tauri
+  (dispatch `Release` with a bare-version tag (no `v` prefix) and `ENABLE_MACOS_NATIVE_SIGNING=true`: the tauri
   bundler imports the APPLE_CERTIFICATE p12 into a temp keychain, signs app + dmg with hardened
   runtime, entitlements come from `bundle.macOS.entitlements` (../scripts/macos-cross/entitlements.plist,
   shared with the local leg), notarizes app + dmg via the APPLE_API_KEY trio, and staples by
