@@ -132,7 +132,20 @@ echo "✓ notarization Accepted: $submission_id"
 
 # The ticket rides inside the stapled bundle; the updater tarball is built
 # from the stapled app so offline Gatekeeper checks work too.
-rcodesign staple "$APP"
+# Ticket delivery flakes on the same network path as everything else Apple.
+stapled=0
+for attempt in 1 2 3 4 5; do
+  if rcodesign staple "$APP" >/dev/null 2>&1; then
+    stapled=1
+    break
+  fi
+  echo "rcodesign staple attempt ${attempt}/5 failed (ticket-delivery flake); retrying" >&2
+  sleep 10
+done
+if [[ $stapled -ne 1 ]]; then
+  echo "✗ stapling failed for $APP" >&2
+  exit 1
+fi
 rm -f "$ZIP"
 
 TARBALL="$OUT/QuotaGauge-$VERSION-macos-arm64.tar.gz"
