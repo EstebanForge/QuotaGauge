@@ -108,7 +108,7 @@ Data flow: providers -> UsageService refresh (events `usage-state`, `open-screen
   (verified 2026-10-26: 0 prompts across builds vs 1 per build ad-hoc). The Apple Development
   cert renews yearly without changing the team ID, so the ACLs survive renewal.
 - macOS releases are built AND signed locally on ATTD-Zenless, not on GitHub runners
-  (macos-app.yml is disabled): fresh `npm run build`, then in `src-tauri` the cross recipe
+  (macos-app.yml is deleted): fresh `npm run build`, then in `src-tauri` the cross recipe
   (SDKROOT=~/.local/opt/macos-sdk/MacOSX.sdk, brew clang CC, llvm-ar AR,
   CFLAGS '-isysroot $SDK -mcpu=apple-a14', RUSTFLAGS linker=/tmp/apple-link.sh — recreate it:
   brew clang -target arm64-apple-macos11 -isysroot $SDK -fuse-ld=/usr/bin/ld64.lld
@@ -118,10 +118,15 @@ Data flow: providers -> UsageService refresh (events `usage-state`, `open-screen
   `libSystem*.tbd.bak.*` and `*.tbd.bak.20261120-*` beside them) — older linker/clang combinations tolerated the missing
   arm64 declarations, current clang 23.1.5 does not, so if the SDK is ever re-downloaded the
   patch must be reapplied),
-  `scripts/macos-cross/bundle-app.sh`, Apple-sign the .app with
-  `rcodesign sign --timestamp-url none --p12-file ~/Dev/Sign-Keys-Certs/apple-dev.p12
---p12-password-file ~/Dev/Sign-Keys-Certs/apple-dev.p12.pass` (Apple's timestamp server is
-  unreachable from this box; Apple Development signatures need none), re-tar with
+  `scripts/macos-cross/bundle-app.sh`, Developer ID sign the .app for notarization with
+  `rcodesign sign --for-notarization --code-signature-flags runtime --entitlements-xml-file
+  scripts/macos-cross/entitlements.plist --p12-file ~/Dev/Sign-Keys-Certs/xyz-actitud/developer-id-application.p12
+--p12-password-file ~/Dev/Sign-Keys-Certs/xyz-actitud/p12-password` (the shared team cert; the old
+  apple-dev.p12 was an Apple Development cert, which Gatekeeper rejects for downloads), zip the
+  app, notary submit/wait/verdict via the shared `asc-api-key.json` (verdicts print lowercase and
+  `notary-list` flakes, so the script falls back to the notary-log verdict), staple with
+  `rcodesign staple` (bundles staple; the ticket rides in the bundle so offline Gatekeeper checks
+  pass), then re-tar with
   `QuotaGauge.app/` as the only root, updater-sign with `tauri signer sign`, then upload the
   tarball + .sig + a fresh latest.json (three platform keys) to the release. Never rebuild
   dist after the version bump without rebuilding the binary: vite used to bake package.json's
