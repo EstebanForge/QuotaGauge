@@ -107,8 +107,14 @@ Data flow: providers -> UsageService refresh (events `usage-state`, `open-screen
   requirement, so this one step is what keeps a new build from re-prompting for keychain access
   (verified 2026-10-26: 0 prompts across builds vs 1 per build ad-hoc). The Apple Development
   cert renews yearly without changing the team ID, so the ACLs survive renewal.
-- macOS releases are built AND signed locally on ATTD-Zenless, not on GitHub runners
-  (macos-app.yml is deleted): fresh `npm run build`, then in `src-tauri` the cross recipe
+- macOS releases have two wired paths: LOCAL (the proven default, ATTD-Zenless cross-compile +
+  rcodesign sign/notarize/staple via `./scripts/macos-cross/release-macos.sh`) and REMOTE
+  (dispatch `Release` with a `v`-prefixed tag and `ENABLE_MACOS_NATIVE_SIGNING=true`: the tauri
+  bundler imports the APPLE_CERTIFICATE p12 into a temp keychain, signs app + dmg with hardened
+  runtime, entitlements come from `bundle.macOS.entitlements` (../scripts/macos-cross/entitlements.plist,
+  shared with the local leg), notarizes app + dmg via the APPLE_API_KEY trio, and staples by
+  default; the platform-smoke action then enforces Developer ID + team + hardened runtime +
+  timestamp + stapler on both artifacts before publish). Fresh `npm run build`, then in `src-tauri` the cross recipe
   (SDKROOT=~/.local/opt/macos-sdk/MacOSX.sdk, brew clang CC, llvm-ar AR,
   CFLAGS '-isysroot $SDK -mcpu=apple-a14', RUSTFLAGS linker=/tmp/apple-link.sh — recreate it:
   brew clang -target arm64-apple-macos11 -isysroot $SDK -fuse-ld=/usr/bin/ld64.lld
@@ -211,9 +217,12 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   LEGACY_SERVICE, README/installation.md migration notes, one log line). Do not "clean them up".
 - Repo is currently PRIVATE with CI + Release workflows disabled and Dependabot at 0 (stand-down);
   pushes trigger no runs. Re-enable: `gh workflow enable CI` + `gh workflow enable Release` and
-  raise `.github/dependabot.yml`'s `open-pull-requests-limit`. Exception: `macOS app`
-  (`.github/workflows/macos-app.yml`) is dispatch-only by design — it signs the arm64 .app zip
-  with the Apple Development identity imported from the MACOS_SIGNING_P12 secrets.
+  raise `.github/dependabot.yml`'s `open-pull-requests-limit`. Exception: `Release`
+  (`.github/workflows/release.yml`) and `Desktop bundles` are dispatch-only by design — Release's
+  macOS leg signs and notarizes natively when the repo variable `ENABLE_MACOS_NATIVE_SIGNING` is
+  `true`, using the APPLE_* secrets cut from the shared `~/Dev/Sign-Keys-Certs/xyz-actitud/`
+  key folder (Developer ID p12; the old Apple Development p12 in MACOS_SIGNING_P12 is retained but
+  unused — Gatekeeper rejects Apple Development signatures for downloads).
 - Platform: macOS is an accessory app (LSUIElement, tray-driven); Linux falls back to a floating
   window when no tray host exists (`desktop_integration.rs`, `OPENQUOTA_LINUX_TRAY_HOST` test
   override). Keep platform-specific behavior working on all three OSes.

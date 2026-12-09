@@ -51,6 +51,7 @@
       }
     },
     "macOS": {
+      "entitlements": "../scripts/macos-cross/entitlements.plist",
       "minimumSystemVersion": "11.0",
       "dmg": {
         "windowSize": { "width": 660, "height": 400 },
