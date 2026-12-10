@@ -10,10 +10,8 @@
 
 Every AI coding tool tracks your usage somewhere else. Claude Code in the terminal, Codex in the browser, Copilot in a settings page, and the rest wherever they felt like putting it. QuotaGauge puts all of it in one compact panel that lives in your tray or menu bar: session and weekly limits, reset times, and what you have left.
 
-I picked this project up from [OpenUsage](https://github.com/robinebers/openusage) after it went quiet, and I keep it alive as a maintained continuation for Windows, Linux, and macOS. Thanks, robinebers, for the original work.
-
 <p align="center">
-  <img src="assets/quotagauge-demo.gif" alt="QuotaGauge dashboard showing animated AI usage in light and dark themes" width="840">
+  <img src="assets/quotagauge-screenshot.png" alt="QuotaGauge dashboard" width="420">
 </p>
 
 ## Download
@@ -67,6 +65,8 @@ You need Node.js 22 or later and a stable Rust toolchain. [AGENTS.md](AGENTS.md)
 Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security problems privately through [SECURITY.md](SECURITY.md).
 
 ## Credits
+
+Picked this project up from [OpenUsage](https://github.com/robinebers/openusage) after it went quiet, and I keep it alive as a maintained continuation for Windows, Linux, and macOS. Thanks, robinebers, for the original work.
 
 Thanks to [robinebers](https://github.com/robinebers) ([OpenUsage](https://github.com/robinebers/openusage)) for the original idea this whole project was born from.
 
