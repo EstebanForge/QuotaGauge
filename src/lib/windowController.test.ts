@@ -1,4 +1,4 @@
-import { cleanup, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -264,6 +264,64 @@ describe('hybrid window controller', () => {
     refreshing = false;
     controller.scheduleFit();
     await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    controller.dispose();
+  });
+
+  it('drops WebKit-seeded handle focus on window focus unless a key was just pressed', async () => {
+    const handle = document.createElement('button');
+    handle.setAttribute('data-reorder-touch-handle', '');
+    document.querySelector('.screen-page')!.append(handle);
+
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => false,
+      reordering: () => false,
+      floating: () => false,
+      initialResizeEdge: 'bottom' as const,
+      reducedMotion: () => true,
+      onError: vi.fn(),
+    });
+
+    handle.focus();
+    expect(document.activeElement).toBe(handle);
+
+    window.dispatchEvent(new FocusEvent('focus'));
+    await waitFor(() => expect(document.activeElement).not.toBe(handle));
+
+    await fireEvent.keyDown(document, { key: 'Tab' });
+    handle.focus();
+    expect(document.activeElement).toBe(handle);
+    window.dispatchEvent(new FocusEvent('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(document.activeElement).toBe(handle);
+
+    controller.dispose();
+  });
+
+  it('drops WebKit-seeded handle focus even when fit skips resizing at matching height', async () => {
+    const handle = document.createElement('button');
+    handle.setAttribute('data-reorder-touch-handle', '');
+    document.querySelector('.screen-page')!.append(handle);
+    mocks.getCurrentWindow.mockReturnValue({
+      scaleFactor: vi.fn().mockResolvedValue(1),
+      innerSize: vi.fn().mockResolvedValue({ width: 320, height: 430 }),
+    });
+
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => false,
+      reordering: () => false,
+      floating: () => false,
+      initialResizeEdge: 'bottom' as const,
+      reducedMotion: () => false,
+      onError: vi.fn(),
+    });
+
+    handle.focus();
+    controller.scheduleFit();
+    await waitFor(() => expect(document.activeElement).not.toBe(handle));
+    expect(mocks.fitPanelToContent).not.toHaveBeenCalled();
+
     controller.dispose();
   });
 });

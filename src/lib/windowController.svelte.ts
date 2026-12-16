@@ -31,6 +31,7 @@ function cssPixels(value: string) {
 export function createWindowController(options: WindowControllerOptions) {
   let measureFrame = 0;
   let resizeFrame = 0;
+  let dropFocusFrame = 0;
   let resizeGeneration = 0;
   let resizeAvailable = true;
   let resizeFailures = 0;
@@ -39,7 +40,7 @@ export function createWindowController(options: WindowControllerOptions) {
   let resizeInFlight = false;
   let pendingResizeHeight: number | null = null;
   let dashboardBodyHeight: number | null = null;
-  let lastKeyboardActivity = 0;
+  let lastKeyboardActivity = Number.NEGATIVE_INFINITY;
 
   // Panel sizing: the resize edge, the manual/automatic height mode and the drag grip
   // choreography. All native calls funnel through here so App.svelte only renders.
@@ -62,8 +63,18 @@ export function createWindowController(options: WindowControllerOptions) {
     }
   }
 
+  function scheduleDropSeededHandleFocus() {
+    if (typeof window === 'undefined') return;
+    dropSeededHandleFocus();
+    window.cancelAnimationFrame(dropFocusFrame);
+    dropFocusFrame = window.requestAnimationFrame(() => {
+      dropFocusFrame = window.requestAnimationFrame(dropSeededHandleFocus);
+    });
+  }
+
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', markKeyboardActivity, { capture: true });
+    window.addEventListener('focus', scheduleDropSeededHandleFocus);
   }
 
   function markKeyboardActivity() {
@@ -128,8 +139,10 @@ export function createWindowController(options: WindowControllerOptions) {
     const pageHeight = renderedHeight > 0 ? renderedHeight : page.offsetHeight || page.scrollHeight;
     stage.style.height = `${pageHeight}px`;
 
-    if (panelHeightMode !== 'automatic' || !('__TAURI_INTERNALS__' in window) || !resizeAvailable)
+    if (panelHeightMode !== 'automatic' || !('__TAURI_INTERNALS__' in window) || !resizeAvailable) {
+      scheduleDropSeededHandleFocus();
       return;
+    }
 
     const contentStyle = window.getComputedStyle(content);
     const contentPadding =
@@ -177,7 +190,10 @@ export function createWindowController(options: WindowControllerOptions) {
     }
     const generation = ++resizeGeneration;
     window.cancelAnimationFrame(resizeFrame);
-    if (Math.abs(current - target) < 1) return;
+    if (Math.abs(current - target) < 1) {
+      scheduleDropSeededHandleFocus();
+      return;
+    }
 
     const started = performance.now();
     const motion = springMotion(false);
@@ -213,7 +229,7 @@ export function createWindowController(options: WindowControllerOptions) {
     } finally {
       resizeInFlight = false;
       if (pendingResizeHeight === null) {
-        window.requestAnimationFrame(() => window.requestAnimationFrame(dropSeededHandleFocus));
+        scheduleDropSeededHandleFocus();
       }
     }
   }
@@ -331,8 +347,10 @@ export function createWindowController(options: WindowControllerOptions) {
       window.clearTimeout(contentMorphTimer);
       contentMorphActive = false;
       window.cancelAnimationFrame(measureFrame);
+      window.cancelAnimationFrame(dropFocusFrame);
       cancelPendingResize();
       window.removeEventListener('keydown', markKeyboardActivity, { capture: true });
+      window.removeEventListener('focus', scheduleDropSeededHandleFocus);
     },
   };
 }
