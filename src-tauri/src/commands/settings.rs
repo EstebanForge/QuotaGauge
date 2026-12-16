@@ -521,6 +521,15 @@ pub fn open_log_folder(app: AppHandle) -> Result<(), String> {
         })
 }
 
+const PROJECT_WEBSITE_URL: &str = "https://actitud.xyz/projects/quotagauge/";
+
+#[tauri::command]
+pub fn open_project_website(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(PROJECT_WEBSITE_URL, None::<&str>)
+        .map_err(|_| "The QuotaGauge website could not be opened.".to_owned())
+}
+
 pub(crate) fn settings_view_state(app: &AppHandle, service: &SettingsService) -> SettingsViewState {
     let (autostart, mut integration_error) = match autostart_is_enabled(app) {
         Ok(enabled) => (Some(enabled), None),

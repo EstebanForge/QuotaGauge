@@ -1662,11 +1662,16 @@ describe('QuotaGauge dashboard', () => {
     await fireEvent.click(trigger);
     expect(screen.getByRole('dialog', { name: 'About QuotaGauge' })).toBeInTheDocument();
     const close = screen.getByRole('button', { name: 'Close About' });
+    const website = screen.getByRole('button', { name: 'QuotaGauge website, opens in browser' });
     await waitFor(() => expect(close).toHaveFocus());
     expect(close.querySelector('svg')).not.toBeNull();
     expect(close).not.toHaveTextContent('×');
     await fireEvent.keyDown(close, { key: 'Tab' });
+    expect(website).toHaveFocus();
+    await fireEvent.keyDown(website, { key: 'Tab' });
     expect(close).toHaveFocus();
+    await fireEvent.click(website);
+    expect(mocks.invoke).toHaveBeenCalledWith('open_project_website');
     await fireEvent.keyDown(close, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'About QuotaGauge' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Open options')).toHaveFocus());

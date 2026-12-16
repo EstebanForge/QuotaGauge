@@ -22,6 +22,7 @@ import {
   onUsageState,
   openLogFolder as openSystemLogFolder,
   openNotificationSettings as openSystemNotificationSettings,
+  openProjectWebsite as openProjectWebsiteCommand,
   openProviderLink as openProviderLinkCommand,
   quitApplication,
   refreshProviderUsage,
@@ -91,6 +92,7 @@ export default function App() {
 
   let aboutTrigger: HTMLElement | null = null;
   let aboutCloseButton: HTMLButtonElement | undefined = undefined;
+  let aboutWebsiteButton: HTMLButtonElement | undefined = undefined;
   let backButton: HTMLButtonElement | undefined = undefined;
   let pageElement: HTMLDivElement | undefined = undefined;
   let slideDirection = 1;
@@ -510,6 +512,10 @@ export default function App() {
     if (event.target === event.currentTarget) closeAbout();
   }
 
+  function openWebsite() {
+    void openProjectWebsiteCommand().catch(() => {});
+  }
+
   function handleAboutKeydown(event: KeyboardEvent) {
     event.stopPropagation();
     if (event.key === 'Escape') {
@@ -517,7 +523,9 @@ export default function App() {
       closeAbout();
     } else if (event.key === 'Tab') {
       event.preventDefault();
-      aboutCloseButton?.focus();
+      const target =
+        document.activeElement === aboutCloseButton ? aboutWebsiteButton : aboutCloseButton;
+      (target ?? aboutCloseButton)?.focus();
     }
   }
 
@@ -1123,6 +1131,16 @@ export default function App() {
                   <h1>QuotaGauge</h1>
                   <p>Version {appVersion()}</p>
                   <small>Private, local usage monitoring for your AI coding tools.</small>
+                  <button
+                    ref={(el) => (aboutWebsiteButton = el)}
+                    class="about-card__link"
+                    type="button"
+                    aria-label="QuotaGauge website, opens in browser"
+                    onClick={openWebsite}
+                  >
+                    <span>actitud.xyz/projects/quotagauge</span>
+                    <Icon name="external-link" size={10} strokeWidth={1.8} />
+                  </button>
                 </div>
               </div>
             </Show>

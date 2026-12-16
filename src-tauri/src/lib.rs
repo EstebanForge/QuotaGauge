@@ -487,6 +487,7 @@ pub fn run() {
             commands::settings::open_notification_settings,
             commands::settings::get_log_path,
             commands::settings::open_log_folder,
+            commands::settings::open_project_website,
             commands::window::dismiss_main_window,
             commands::window::get_panel_resize_edge,
             commands::window::get_panel_height_mode,

@@ -551,6 +551,33 @@
   outline-offset: 1px;
 }
 
+.about-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 5px 10px;
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--motion-switch);
+}
+
+.about-card__link:hover,
+.about-card__link:focus-visible {
+  background: var(--button-hover);
+}
+
+.about-card__link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--meter-fill) 55%, transparent);
+  outline-offset: 1px;
+}
+
 :root[data-density='compact'] .content--chrome {
   padding-top: 12px;
 }
