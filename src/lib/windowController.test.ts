@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ vi.mock('./backend', () => ({
   lockPanelResizeAxis: mocks.lockPanelResizeAxis,
 }));
 
-import { createWindowController } from './windowController.svelte';
+import { createWindowController } from './windowController';
 
 describe('hybrid window controller', () => {
   beforeEach(() => {

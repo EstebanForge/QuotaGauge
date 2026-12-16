@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App.svelte';
-import type { SettingsViewState } from './lib/types';
+import App from './App';
+import type { AppSettings, SettingsViewState } from './lib/types';
 import { liveState, providerCatalog, settingsState } from './test/appFixtures';
 
 const mocks = vi.hoisted(() => ({
@@ -75,7 +76,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
 
   it('uses an in-app confirmation sheet before resetting all customization', async () => {
     const browserConfirm = vi.spyOn(window, 'confirm');
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
@@ -101,7 +102,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
   });
 
   it('undoes the latest customization with Ctrl+Z', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
@@ -141,7 +142,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
       if (command === 'save_app_settings') return Promise.reject('Launch at login is unavailable.');
       return Promise.reject(new Error(`unexpected command ${command} ${String(args)}`));
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -155,7 +156,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
   });
 
   it('reorders dashboard metrics directly with a custom drag lift', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const session = screen.getByRole('group', { name: 'Session options' });
     const weekly = screen.getByRole('group', { name: 'Weekly options' });
@@ -243,7 +244,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
   });
 
   it('describes reorder controls for keyboard and assistive-technology users', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
 
     const instructions = screen.getByText(
@@ -260,7 +261,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
   });
 
   it('does not let the global Enter shortcut steal an interactive control keypress', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const handle = screen.getByRole('button', { name: 'Move Session' });
 
@@ -275,7 +276,7 @@ describe('QuotaGauge customization persistence and reorder', () => {
   });
 
   it('restores the pre-drag layout when a reorder is cancelled', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const session = screen.getByRole('group', { name: 'Session options' });
     const weekly = screen.getByRole('group', { name: 'Weekly options' });
@@ -313,5 +314,81 @@ describe('QuotaGauge customization persistence and reorder', () => {
       mocks.invoke.mock.calls.filter(([command]) => command === 'save_app_settings'),
     ).toHaveLength(savesBeforeDrag);
     expect(document.querySelector('.pointer-reorder-lift')).toBeNull();
+  });
+
+  it('drags, drops, and persists provider order on the Customize screen without remounting rows', async () => {
+    const twoProviderSettings: SettingsViewState = {
+      ...settingsState,
+      settings: {
+        ...settingsState.settings,
+        providers: [
+          ...settingsState.settings.providers,
+          { id: 'claude', enabled: true, detected: true, expanded: false, metrics: [] },
+        ],
+      },
+    };
+    mockInvoke((command: string, args?: InvokeArgs) => {
+      if (command === 'get_usage_state') return Promise.resolve(liveState);
+      if (command === 'get_app_settings') return Promise.resolve(twoProviderSettings);
+      if (command === 'save_app_settings')
+        return Promise.resolve({
+          ...twoProviderSettings,
+          settings: args?.settings ?? twoProviderSettings.settings,
+        });
+      return Promise.resolve();
+    });
+
+    render(() => createComponent(App, {}));
+    await screen.findByText('Plus');
+    await fireEvent.keyDown(document, { key: 'Enter' });
+    expect(await screen.findByRole('heading', { name: 'Customize' })).toBeInTheDocument();
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.provider-list-row[data-reorder-group="customize-providers"]',
+      ),
+    ];
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    const firstRow = rows[0];
+    const secondRow = rows[1];
+    const firstId = firstRow.dataset.reorderId!;
+    const secondId = secondRow.dataset.reorderId!;
+    firstRow.getBoundingClientRect = () =>
+      ({ top: 0, right: 280, bottom: 44, left: 0, width: 280, height: 44 }) as DOMRect;
+    secondRow.getBoundingClientRect = () =>
+      ({ top: 44, right: 280, bottom: 88, left: 0, width: 280, height: 44 }) as DOMRect;
+
+    const grip = firstRow.querySelector<HTMLElement>('[data-reorder-handle]')!;
+    await fireEvent.pointerDown(grip, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 16,
+      clientY: 22,
+    });
+    await fireEvent.pointerMove(window, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 16,
+      clientY: 66,
+    });
+
+    expect(firstRow.isConnected).toBe(true);
+    await fireEvent.pointerUp(window, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 16,
+      clientY: 66,
+    });
+
+    await waitFor(() => {
+      const save = [...mocks.invoke.mock.calls]
+        .reverse()
+        .find((call: unknown[]) => call[0] === 'save_app_settings');
+      const savedIds = (save?.[1]?.settings as AppSettings | undefined)?.providers
+        .filter((provider) => provider.enabled)
+        .map((provider) => provider.id);
+      expect(savedIds?.slice(0, 2)).toEqual([secondId, firstId]);
+    });
   });
 });

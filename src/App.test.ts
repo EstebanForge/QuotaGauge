@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App.svelte';
+import App from './App';
 import type { PanelHeightMode } from './lib/backend';
 import type {
   AppSettings,
@@ -120,7 +121,7 @@ describe('QuotaGauge dashboard', () => {
   afterEach(cleanup);
 
   it('renders quota rows from backend data', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     expect(await screen.findByText('Plus')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Session used' })).toHaveAttribute(
       'aria-valuenow',
@@ -149,7 +150,7 @@ describe('QuotaGauge dashboard', () => {
     });
 
     try {
-      const { container } = render(App);
+      const { container } = render(() => createComponent(App, {}));
       await screen.findByText('Plus');
       const dragSurface = container.querySelector<HTMLElement>('.floating-chrome__drag');
       expect(dragSurface).toBeInTheDocument();
@@ -234,7 +235,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve(multiProviderSettings);
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Antigravity' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '$37.50 left' })).toBeInTheDocument();
@@ -288,7 +289,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Claude provider' });
     await fireEvent.contextMenu(provider);
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
@@ -376,7 +377,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     }, extraCatalog);
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Claude — Work provider' });
     await fireEvent.contextMenu(provider);
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
@@ -395,7 +396,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('reveals On Demand metrics without losing their saved order', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     expect(screen.queryByText('Extra Usage')).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -438,7 +439,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const claude = await screen.findByRole('group', { name: 'Claude provider' });
     const codex = screen.getByRole('group', { name: 'Codex provider' });
     const claudeReading = within(claude).getByText('80% left');
@@ -459,7 +460,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('uses the compact caret instead of a labeled On Demand divider', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     const toggle = await screen.findByRole('button', { name: 'Show more' });
     const providerHeader = screen.getByRole('group', { name: 'Drag Codex to reorder' });
     expect(providerHeader).toHaveAttribute('data-reorder-handle');
@@ -501,7 +502,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const toggle = await screen.findByRole('button', { name: 'Show more' });
     expect(screen.queryByRole('button', { name: 'Status, opens in browser' })).toBeNull();
 
@@ -512,7 +513,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('opens Customize and exposes the two-section metric layout', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
@@ -523,7 +524,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('resets one provider through the backend metric catalog', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
@@ -538,7 +539,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('enforces the two-pinned-metrics limit in Customize', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
@@ -548,7 +549,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('persists Used/Left changes made directly from a quota row', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByRole('button', { name: '68% left' }));
     await waitFor(() =>
@@ -560,7 +561,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('persists compact density from Settings', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -590,7 +591,7 @@ describe('QuotaGauge dashboard', () => {
       configurable: true,
       value: { writeText },
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -608,7 +609,7 @@ describe('QuotaGauge dashboard', () => {
       expect(writeText).toHaveBeenCalledWith('C:\\QuotaGauge\\logs\\QuotaGauge.log'),
     );
     expect(mocks.invoke).toHaveBeenCalledWith('get_log_path');
-    expect(screen.getByRole('status')).toHaveTextContent('Log path copied');
+    expect(await screen.findByRole('status')).toHaveTextContent('Log path copied');
 
     const headings = screen
       .getAllByRole('heading', { level: 2 })
@@ -630,7 +631,7 @@ describe('QuotaGauge dashboard', () => {
       configurable: true,
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -663,7 +664,7 @@ describe('QuotaGauge dashboard', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     expect(screen.getByRole('button', { name: 'Close QuotaGauge' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Keep Window Open' })).not.toBeInTheDocument();
@@ -675,7 +676,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('records a global shortcut and requests notification permission', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -703,7 +704,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('confirms a full settings reset without deleting credentials or usage data', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -756,7 +757,7 @@ describe('QuotaGauge dashboard', () => {
     });
     (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       await screen.findByText('Plus');
       await fireEvent.click(screen.getByLabelText('Open options'));
       await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -804,7 +805,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.reject(new Error(`unexpected command ${command}`));
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -831,7 +832,7 @@ describe('QuotaGauge dashboard', () => {
       if (command === 'refresh_provider_usage') return Promise.resolve(liveState);
       return Promise.resolve(liveState);
     });
-    render(App);
+    render(() => createComponent(App, {}));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect to Codex.');
     const outdated = screen.getByText((_, element) =>
       Boolean(element?.classList.contains('status-badge')),
@@ -848,7 +849,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('supports manual refresh and popup close shortcuts', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh all provider usage' }));
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('refresh_usage'));
@@ -857,11 +858,12 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('lets reset details consume Escape before the popup shortcut', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Rate Limit Resets: 2 available' }));
-    await fireEvent.click(screen.getAllByRole('button', { name: /Use reset expiring/ })[0]);
+    const useButtons = await screen.findAllByRole('button', { name: /Use reset expiring/ });
+    await fireEvent.click(useButtons[0]);
 
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     await waitFor(() => expect(cancel).toHaveFocus());
@@ -918,7 +920,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByRole('group', { name: 'Claude provider' });
     const codex = screen.getByRole('group', { name: 'Codex provider' });
     const claude = screen.getByRole('group', { name: 'Claude provider' });
@@ -930,7 +932,7 @@ describe('QuotaGauge dashboard', () => {
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh Codex' }));
 
     expect(mocks.invoke).toHaveBeenCalledWith('refresh_provider_usage', { providerId: 'codex' });
-    expect(within(codex).getByLabelText('Refreshing')).toBeInTheDocument();
+    expect(await within(codex).findByLabelText('Refreshing')).toBeInTheDocument();
     expect(within(claude).queryByLabelText('Refreshing')).not.toBeInTheDocument();
     expect(screen.getByText('Updating…')).toBeInTheDocument();
 
@@ -953,7 +955,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
     expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
     await fireEvent.contextMenu(provider, { clientX: 120, clientY: 180 });
@@ -1011,7 +1013,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Claude provider' });
     const card = within(provider).getByRole('region', { name: 'Claude usage' });
     const extraRow = within(provider).getByRole('group', { name: 'Extra Usage options' });
@@ -1078,7 +1080,7 @@ describe('QuotaGauge dashboard', () => {
       return new Promise(() => undefined);
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Claude provider' });
     const card = within(provider).getByRole('region', { name: 'Claude usage' });
 
@@ -1108,7 +1110,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
     const card = within(provider).getByRole('region', { name: 'Codex usage' });
 
@@ -1139,7 +1141,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
     const card = within(provider).getByRole('region', { name: 'Codex usage' });
 
@@ -1196,7 +1198,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'OpenRouter provider' });
     await fireEvent.click(within(provider).getByRole('button', { name: 'Configure OpenRouter' }));
     expect(await screen.findByRole('region', { name: 'OpenRouter API Key' })).toBeInTheDocument();
@@ -1214,7 +1216,7 @@ describe('QuotaGauge dashboard', () => {
       if (command === 'refresh_usage') return Promise.reject(new Error('offline'));
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
     const card = within(provider).getByRole('region', { name: 'Codex usage' });
     expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
@@ -1229,7 +1231,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('shows platform-correct Ctrl shortcuts and handles Ctrl+Q', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     expect(screen.getByText('Ctrl+,')).toBeInTheDocument();
@@ -1240,7 +1242,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('closes the custom Options surface after a command like a native menu', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const summary = screen.getByText('Options').closest('summary')!;
     const menu = summary.closest('details')!;
@@ -1271,7 +1273,7 @@ describe('QuotaGauge dashboard', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -1306,7 +1308,7 @@ describe('QuotaGauge dashboard', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -1339,7 +1341,7 @@ describe('QuotaGauge dashboard', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -1368,7 +1370,7 @@ describe('QuotaGauge dashboard', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -1392,7 +1394,7 @@ describe('QuotaGauge dashboard', () => {
       if (command === 'check_for_updates') return Promise.reject(new Error('offline'));
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByText('Options').closest('summary')!);
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -1414,7 +1416,7 @@ describe('QuotaGauge dashboard', () => {
       },
     );
 
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const optionsSummary = screen.getByLabelText('Open options');
     const optionsMenu = optionsSummary.closest('details')!;
@@ -1469,7 +1471,7 @@ describe('QuotaGauge dashboard', () => {
       value: {},
     });
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
       await screen.findByText('Plus');
       await fireEvent.click(screen.getByLabelText('Open options'));
@@ -1519,7 +1521,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
       await screen.findByText('Plus');
       await fireEvent.click(screen.getByLabelText('Open options'));
@@ -1561,7 +1563,7 @@ describe('QuotaGauge dashboard', () => {
       return Promise.resolve();
     });
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
     } finally {
       window.matchMedia = originalMatchMedia;
@@ -1569,7 +1571,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('suppresses the WebView context menu outside custom menu targets', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     screen.getByLabelText('QuotaGauge usage dashboard').dispatchEvent(event);
@@ -1582,7 +1584,7 @@ describe('QuotaGauge dashboard', () => {
       value: {},
     });
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       const grip = await screen.findByRole('separator', { name: 'Resize panel height' });
       await waitFor(() => expect(grip).toHaveClass('panel-resize-dragger--bottom'));
 
@@ -1620,7 +1622,7 @@ describe('QuotaGauge dashboard', () => {
       return defaultInvoke(command, args);
     });
     try {
-      render(App);
+      render(() => createComponent(App, {}));
       await screen.findByText('Plus');
       await fireEvent.click(screen.getByLabelText('Open options'));
       await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -1653,7 +1655,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('opens and dismisses the About panel from Options', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     const trigger = screen.getByRole('button', { name: 'About QuotaGauge' });
@@ -1671,7 +1673,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('matches provider context-menu and Customize to Settings navigation behavior', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.contextMenu(screen.getByRole('group', { name: 'Codex provider' }), {
       clientX: 120,
@@ -1688,7 +1690,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('supports native-like keyboard navigation in dashboard context menus', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.contextMenu(screen.getByRole('group', { name: 'Codex provider' }), {
       clientX: 120,
@@ -1703,7 +1705,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('does not preselect a context-menu item after a pointer invocation', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.contextMenu(screen.getByRole('group', { name: 'Codex provider' }), {
       button: 2,
@@ -1721,7 +1723,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('hides a dashboard metric without removing its menu bar star', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.contextMenu(screen.getByRole('group', { name: 'Session options' }), {
       clientX: 120,
@@ -1742,7 +1744,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('shows the runtime app version in the panel footer and About dialog', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     expect(screen.getByText('QuotaGauge 9.9.9')).toBeInTheDocument();
     await fireEvent.click(screen.getByLabelText('Open options'));
@@ -1751,7 +1753,7 @@ describe('QuotaGauge dashboard', () => {
   });
 
   it('lets a dropdown consume Escape without navigating away from Settings', async () => {
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -1764,5 +1766,77 @@ describe('QuotaGauge dashboard', () => {
     expect(screen.queryByRole('listbox', { name: 'Theme' })).not.toBeInTheDocument();
     expect(theme).toHaveFocus();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('animates screen transitions and On Demand disclosure when motion is enabled', async () => {
+    const animateSpy = vi.spyOn(Element.prototype, 'animate');
+    render(() => createComponent(App, {}));
+    await screen.findByText('Plus');
+
+    const page = document.querySelector<HTMLElement>('.screen-page')!;
+    page.getBoundingClientRect = () =>
+      ({
+        width: 292,
+        height: 400,
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 292,
+        bottom: 400,
+        left: 0,
+      }) as DOMRect;
+
+    animateSpy.mockClear();
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(animateSpy.mock.instances).toContain(page);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    const showMore = await screen.findByRole('button', { name: 'Show more' });
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollHeight',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get: () => 84,
+    });
+    try {
+      animateSpy.mockClear();
+      await fireEvent.click(showMore);
+      const demand = document.querySelector('.demand-metrics');
+      expect(demand).toBeInTheDocument();
+      expect(animateSpy.mock.instances).toContain(demand);
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', originalScrollHeight);
+      } else {
+        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      }
+      animateSpy.mockRestore();
+    }
+  });
+
+  it('suppresses Ctrl+R, Ctrl+,, and Enter shortcuts while a modal overlay is open', async () => {
+    render(() => createComponent(App, {}));
+    await screen.findByText('Plus');
+
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'About QuotaGauge' }));
+    expect(await screen.findByRole('dialog', { name: 'About QuotaGauge' })).toBeInTheDocument();
+
+    const callsBefore = mocks.invoke.mock.calls.length;
+    await fireEvent.keyDown(document, { key: 'r', ctrlKey: true });
+    await fireEvent.keyDown(document, { key: ',', ctrlKey: true });
+    await fireEvent.keyDown(document, { key: 'Enter' });
+
+    expect(mocks.invoke.mock.calls.slice(callsBefore)).toEqual([]);
+    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Customize' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'About QuotaGauge' })).toBeInTheDocument();
+
+    await fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'About QuotaGauge' })).not.toBeInTheDocument();
   });
 });

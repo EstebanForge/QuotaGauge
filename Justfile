@@ -9,11 +9,11 @@ install:
 dev:
     npm run tauri dev
 
-# Type check Svelte and TypeScript
+# Type check TypeScript and TSX
 check:
     npm run check
 
-# Lint JS/TS/Svelte with ESLint and Prettier
+# Lint JS/TS/TSX/CSS with ESLint and Prettier
 lint:
     npm run lint
 

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { createComponent, createSignal, flush } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ValueMetric from './ValueMetric.svelte';
+import ValueMetric from './ValueMetric';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
@@ -11,21 +12,23 @@ describe('ValueMetric', () => {
   });
   afterEach(cleanup);
   it('renders combined credit values with an exact tooltip for large balances', () => {
-    render(ValueMetric, {
-      label: 'Extra Usage',
-      metric: {
-        id: 'credits',
+    render(() =>
+      createComponent(ValueMetric, {
         label: 'Extra Usage',
-        values: [
-          { number: 1200, kind: 'dollars', estimated: false },
-          { number: 30000, kind: 'count', label: 'credits', estimated: false },
-        ],
-        expiriesAt: [],
-      },
-      now: Date.parse('2026-02-20T16:00:00Z'),
-      resetDisplay: 'countdown',
-      timeFormat: 'twentyFourHour',
-    });
+        metric: {
+          id: 'credits',
+          label: 'Extra Usage',
+          values: [
+            { number: 1200, kind: 'dollars', estimated: false },
+            { number: 30000, kind: 'count', label: 'credits', estimated: false },
+          ],
+          expiriesAt: [],
+        },
+        now: Date.parse('2026-02-20T16:00:00Z'),
+        resetDisplay: 'countdown',
+        timeFormat: 'twentyFourHour',
+      }),
+    );
 
     expect(screen.getByText('$1.2K · 30K credits')).toHaveAttribute(
       'data-tooltip',
@@ -34,21 +37,23 @@ describe('ValueMetric', () => {
   });
 
   it('marks only value rows that contain an estimated value', () => {
-    render(ValueMetric, {
-      label: 'Extra Usage',
-      metric: {
-        id: 'credits',
+    render(() =>
+      createComponent(ValueMetric, {
         label: 'Extra Usage',
-        values: [
-          { number: 4, kind: 'dollars', estimated: true },
-          { number: 100, kind: 'count', label: 'credits', estimated: false },
-        ],
-        expiriesAt: [],
-      },
-      now: Date.parse('2026-02-20T16:00:00Z'),
-      resetDisplay: 'countdown',
-      timeFormat: 'twentyFourHour',
-    });
+        metric: {
+          id: 'credits',
+          label: 'Extra Usage',
+          values: [
+            { number: 4, kind: 'dollars', estimated: true },
+            { number: 100, kind: 'count', label: 'credits', estimated: false },
+          ],
+          expiriesAt: [],
+        },
+        now: Date.parse('2026-02-20T16:00:00Z'),
+        resetDisplay: 'countdown',
+        timeFormat: 'twentyFourHour',
+      }),
+    );
 
     expect(screen.getByLabelText('Estimated value')).toHaveAttribute(
       'data-tooltip',
@@ -57,18 +62,23 @@ describe('ValueMetric', () => {
   });
 
   it('opens a sorted reset-expiry timeline and distinguishes count-only fallback', async () => {
-    const { rerender } = render(ValueMetric, {
+    const [metric, setMetric] = createSignal({
+      id: 'rateLimitResets',
       label: 'Rate Limit Resets',
-      metric: {
-        id: 'rateLimitResets',
-        label: 'Rate Limit Resets',
-        values: [{ number: 2, kind: 'count', label: 'available', estimated: false }],
-        expiriesAt: ['2026-02-20T19:00:00Z', '2026-02-20T17:30:00Z'],
-      },
-      now: Date.parse('2026-02-20T16:00:00Z'),
-      resetDisplay: 'countdown',
-      timeFormat: 'twentyFourHour',
+      values: [{ number: 2, kind: 'count' as const, label: 'available', estimated: false }],
+      expiriesAt: ['2026-02-20T19:00:00Z', '2026-02-20T17:30:00Z'],
     });
+    render(() =>
+      createComponent(ValueMetric, {
+        label: 'Rate Limit Resets',
+        get metric() {
+          return metric();
+        },
+        now: Date.parse('2026-02-20T16:00:00Z'),
+        resetDisplay: 'countdown',
+        timeFormat: 'twentyFourHour',
+      }),
+    );
 
     const trigger = screen.getByRole('button', { name: 'Rate Limit Resets: 2 available' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -77,36 +87,33 @@ describe('ValueMetric', () => {
     expect(screen.getByText('1h 30m')).toBeInTheDocument();
     expect(screen.getByText('3h')).toBeInTheDocument();
 
-    rerender({
+    setMetric({
+      id: 'rateLimitResets',
       label: 'Rate Limit Resets',
-      metric: {
-        id: 'rateLimitResets',
-        label: 'Rate Limit Resets',
-        values: [{ number: 3, kind: 'count', label: 'available', estimated: false }],
-        expiriesAt: [],
-      },
-      now: Date.parse('2026-02-20T16:00:00Z'),
-      resetDisplay: 'countdown',
-      timeFormat: 'twentyFourHour',
+      values: [{ number: 3, kind: 'count' as const, label: 'available', estimated: false }],
+      expiriesAt: [],
     });
+    flush();
     expect(screen.getAllByText('3 available')).toHaveLength(2);
     expect(screen.getByText('Expiry times unavailable')).toBeInTheDocument();
   });
 
   it('requires confirmation and claims one explicitly selected reset credit', async () => {
     mocks.invoke.mockResolvedValue('success');
-    render(ValueMetric, {
-      label: 'Rate Limit Resets',
-      metric: {
-        id: 'rateLimitResets',
+    render(() =>
+      createComponent(ValueMetric, {
         label: 'Rate Limit Resets',
-        values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
-        expiriesAt: ['2026-02-20T19:00:00Z'],
-      },
-      now: Date.parse('2026-02-20T16:00:00Z'),
-      resetDisplay: 'countdown',
-      timeFormat: 'twentyFourHour',
-    });
+        metric: {
+          id: 'rateLimitResets',
+          label: 'Rate Limit Resets',
+          values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
+          expiriesAt: ['2026-02-20T19:00:00Z'],
+        },
+        now: Date.parse('2026-02-20T16:00:00Z'),
+        resetDisplay: 'countdown',
+        timeFormat: 'twentyFourHour',
+      }),
+    );
 
     await fireEvent.click(screen.getByRole('button', { name: 'Rate Limit Resets: 1 available' }));
     await fireEvent.click(screen.getByRole('button', { name: /Use reset expiring/ }));
@@ -132,18 +139,20 @@ describe('ValueMetric', () => {
   it('keeps reset confirmation open when focus moves into the detail panel', async () => {
     vi.useFakeTimers();
     try {
-      render(ValueMetric, {
-        label: 'Rate Limit Resets',
-        metric: {
-          id: 'rateLimitResets',
+      render(() =>
+        createComponent(ValueMetric, {
           label: 'Rate Limit Resets',
-          values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
-          expiriesAt: ['2026-02-20T19:00:00Z'],
-        },
-        now: Date.parse('2026-02-20T16:00:00Z'),
-        resetDisplay: 'countdown',
-        timeFormat: 'twentyFourHour',
-      });
+          metric: {
+            id: 'rateLimitResets',
+            label: 'Rate Limit Resets',
+            values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
+            expiriesAt: ['2026-02-20T19:00:00Z'],
+          },
+          now: Date.parse('2026-02-20T16:00:00Z'),
+          resetDisplay: 'countdown',
+          timeFormat: 'twentyFourHour',
+        }),
+      );
 
       const trigger = screen.getByRole('button', { name: 'Rate Limit Resets: 1 available' });
       trigger.focus();
@@ -166,18 +175,20 @@ describe('ValueMetric', () => {
   it('behaves as an anchored popover and closes with Escape', async () => {
     vi.useFakeTimers();
     try {
-      render(ValueMetric, {
-        label: 'Rate Limit Resets',
-        metric: {
-          id: 'rateLimitResets',
+      render(() =>
+        createComponent(ValueMetric, {
           label: 'Rate Limit Resets',
-          values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
-          expiriesAt: ['2026-02-20T19:00:00Z'],
-        },
-        now: Date.parse('2026-02-20T16:00:00Z'),
-        resetDisplay: 'countdown',
-        timeFormat: 'twentyFourHour',
-      });
+          metric: {
+            id: 'rateLimitResets',
+            label: 'Rate Limit Resets',
+            values: [{ number: 1, kind: 'count', label: 'available', estimated: false }],
+            expiriesAt: ['2026-02-20T19:00:00Z'],
+          },
+          now: Date.parse('2026-02-20T16:00:00Z'),
+          resetDisplay: 'countdown',
+          timeFormat: 'twentyFourHour',
+        }),
+      );
 
       await fireEvent.click(screen.getByRole('button', { name: 'Rate Limit Resets: 1 available' }));
       expect(screen.queryByLabelText('Drag Rate Limit Resets panel')).not.toBeInTheDocument();

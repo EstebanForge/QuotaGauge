@@ -29,3 +29,77 @@ export function springMotion(reducedMotion: boolean) {
 }
 
 export const reorderFlip = springMotion;
+
+const WAAPI_KEYFRAME_STEPS = 16;
+
+export function sampleSpringKeyframes(
+  buildFrame: (t: number) => Keyframe,
+  steps = WAAPI_KEYFRAME_STEPS,
+): Keyframe[] {
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    const progress = index / steps;
+    return { ...buildFrame(springEasing(progress)), offset: progress };
+  });
+}
+
+export function animateSlideExpand(node: HTMLElement, reducedMotion: boolean) {
+  const { duration } = springMotion(reducedMotion);
+  if (duration <= 0 || typeof node.animate !== 'function') return;
+  const targetHeight = node.scrollHeight;
+  if (targetHeight <= 0) return;
+  node.animate(
+    sampleSpringKeyframes((t) => ({
+      height: `${t * targetHeight}px`,
+      opacity: Math.min(1, t),
+      overflow: 'hidden',
+    })),
+    { duration },
+  );
+}
+
+/** Records `[data-reorder-id]` positions before a change and FLIP-animates moved items after DOM commit. */
+export function createFlipTracker(getContainer: () => HTMLElement | undefined, selector: string) {
+  let previousRects = new Map<string, DOMRect>();
+
+  function measure() {
+    const container = getContainer();
+    if (!container) return new Map<string, DOMRect>();
+    const rects = new Map<string, DOMRect>();
+    for (const element of container.querySelectorAll<HTMLElement>(selector)) {
+      const id = element.dataset.reorderId;
+      if (id) rects.set(id, element.getBoundingClientRect());
+    }
+    return rects;
+  }
+
+  return {
+    snapshot() {
+      previousRects = measure();
+    },
+    animate(disabled: boolean) {
+      const container = getContainer();
+      if (!container) return;
+      const nextRects = measure();
+      const { duration } = reorderFlip(disabled);
+      if (duration > 0) {
+        for (const element of container.querySelectorAll<HTMLElement>(selector)) {
+          const id = element.dataset.reorderId;
+          if (!id || typeof element.animate !== 'function') continue;
+          const prev = previousRects.get(id);
+          const next = nextRects.get(id);
+          if (!prev || !next) continue;
+          const dx = prev.left - next.left;
+          const dy = prev.top - next.top;
+          if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+          element.animate(
+            sampleSpringKeyframes((t) => ({
+              transform: `translate3d(${(1 - t) * dx}px, ${(1 - t) * dy}px, 0)`,
+            })),
+            { duration },
+          );
+        }
+      }
+      previousRects = nextRects;
+    },
+  };
+}

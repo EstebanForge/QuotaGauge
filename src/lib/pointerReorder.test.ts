@@ -1,4 +1,4 @@
-import { fireEvent, waitFor } from '@testing-library/svelte';
+import { fireEvent, waitFor } from '@solidjs/testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pointerReorder, reorderTargetAt, type ReorderFrame } from './pointerReorder';
 

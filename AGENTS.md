@@ -2,7 +2,7 @@
 
 ## Project overview
 
-QuotaGauge is a Tauri 2 desktop app (Rust backend, Svelte 5 frontend) that shows AI coding
+QuotaGauge is a Tauri 2 desktop app (Rust backend, SolidJS 2 frontend) that shows AI coding
 subscription usage and quota limits in a menu-bar panel. It is a maintained continuation of
 OpenUsage/OpenQuota and supports 12 providers (claude, codex, copilot, cursor, antigravity, devin,
 grok, kimi, minimax, opencode, openrouter, zai). Targets Windows, macOS, Linux.
@@ -21,7 +21,7 @@ npm run tauri dev
 
 ```sh
 just dev                  # tauri dev
-just check                # svelte-check
+just check                # tsc -b
 just lint                 # eslint + prettier --check
 just test                 # vitest run
 just test-rust            # cargo test in src-tauri
@@ -36,7 +36,7 @@ Or via direct npm commands:
 ```sh
 npm run verify            # full gate: versions + contracts + frontend + rust
 npm run lint              # eslint + prettier --check
-npm run check             # svelte-check
+npm run check             # tsc -b
 npm run test              # vitest run
 npm run test:watch
 npm run build             # vite build -> dist/
@@ -59,10 +59,10 @@ artifact dir; the binary must be built with `--features tauri/custom-protocol` (
 
 ## Architecture
 
-- `src/` — Svelte 5 frontend. `App.svelte` owns the `AppScreen` union ('dashboard' | 'customize' |
-  'settings' | `provider:<id>`) and panel chrome; `components/` the screens' building blocks;
-  `lib/` pure TS modules (backend.ts invoke wrappers, types.ts backend-type mirror, pacing,
-  metricFormat, pageTransition, windowController) each with a colocated `*.test.ts`.
+- `src/` — SolidJS 2 frontend. `App.tsx` owns the `AppScreen` union ('dashboard' | 'customize' |
+  'settings' | `provider:<id>`) and panel chrome; `lib/` holds TSX components, reactive controllers,
+  and pure TS modules (backend.ts invoke wrappers, types.ts backend-type mirror, pacing, metricFormat,
+  pageTransition, windowController) each with a colocated `*.test.ts`.
 - `src-tauri/src/` — Rust backend. `lib.rs` wires setup: `providers::build_registry()` (ALL provider
   construction lives there — contract-pinned), refresh loop, tray, single instance.
   - `providers/<name>/` — one module per provider: `client.rs` (HTTP, via shared
@@ -126,7 +126,7 @@ Data flow: providers -> UsageService refresh (events `usage-state`, `open-screen
   patch must be reapplied),
   `scripts/macos-cross/bundle-app.sh`, Developer ID sign the .app for notarization with
   `rcodesign sign --for-notarization --code-signature-flags runtime --entitlements-xml-file
-  scripts/macos-cross/entitlements.plist --p12-file ~/Dev/Sign-Keys-Certs/xyz-actitud/developer-id-application.p12
+scripts/macos-cross/entitlements.plist --p12-file ~/Dev/Sign-Keys-Certs/xyz-actitud/developer-id-application.p12
 --p12-password-file ~/Dev/Sign-Keys-Certs/xyz-actitud/p12-password` (the shared team cert; the old
   apple-dev.p12 was an Apple Development cert, which Gatekeeper rejects for downloads), zip the
   app, notary submit/wait/verdict via the shared `asc-api-key.json` (verdicts print lowercase and
@@ -164,9 +164,13 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
 - Rust style: no `unwrap`/`expect` outside `#[cfg(test)]`; typed errors internally, `String` only
   at the command boundary; early returns; tests colocated in `mod tests` plus `src-tauri/tests/`.
   Provider tests mock HTTP with `test_http::serve_once` (fixed connection budget per mock).
-- Frontend: Svelte 5 runes (`$state`), discriminated unions over boolean flags, behavioral tests in
-  `App.test.ts`. Reuse the refresh epilogue helpers (`publish_refresh*` in notifications.rs), the
-  shared HTTP client (`providers/http.rs`), and `apply_api_key_mutation` instead of re-inlining them.
+- Frontend: SolidJS 2 (`createSignal`/`createMemo`/`createEffect`), discriminated unions over
+  boolean flags, behavioral tests in `App.test.ts`. Solid 2 quirks: `<For>` is keyed by reference by
+  default (pass primitive IDs when object identity changes across updates), signal writes defer until
+  microtask (use `flush()` before synchronous DOM focus, and keep controller authoritative state in
+  plain fields paired with a version-tick signal so imperative reads never lag). Reuse the refresh
+  epilogue helpers (`publish_refresh*` in notifications.rs), the shared HTTP client
+  (`providers/http.rs`), and `apply_api_key_mutation` instead of re-inlining them.
 - Frontend test mocks must honor the real invoke contract: a catch-all resolving `undefined` for
   `save_app_settings` poisons the settings mutation queue (a failed mutation bumps the generation,
   so later saves cancel as stale and never invoke). Return

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextUpdateLabel, updateFailure } from './updateController.svelte';
+import { nextUpdateLabel, updateFailure } from './updateController';
 
 describe('update controller helpers', () => {
   it('normalizes structured and unknown update failures', () => {

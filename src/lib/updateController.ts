@@ -1,15 +1,67 @@
+import { createSignal } from 'solid-js';
 import { checkForApplicationUpdates, installApplicationUpdate, openUpdatePage } from './backend';
-import { SvelteDate } from 'svelte/reactivity';
 import type { UpdateFailure, UpdateProgress, UpdateStatus } from './types';
 
 const USAGE_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 export class UpdateController {
-  status = $state<UpdateStatus | null>(null);
-  error = $state<UpdateFailure | null>(null);
-  checking = $state(false);
-  installing = $state(false);
-  progress = $state<UpdateProgress | null>(null);
+  // Solid 2 batches signal writes until microtask; keep authoritative state in plain fields
+  // and publish version ticks so both reactive UI and imperative callers see writes immediately.
+  readonly #statusVersion = createSignal(0);
+  #statusValue: UpdateStatus | null = null;
+  readonly #errorVersion = createSignal(0);
+  #errorValue: UpdateFailure | null = null;
+  readonly #checkingVersion = createSignal(0);
+  #checkingValue = false;
+  readonly #installingVersion = createSignal(0);
+  #installingValue = false;
+  readonly #progressVersion = createSignal(0);
+  #progressValue: UpdateProgress | null = null;
+
+  get status() {
+    this.#statusVersion[0]();
+    return this.#statusValue;
+  }
+  set status(value: UpdateStatus | null) {
+    this.#statusValue = value;
+    this.#statusVersion[1]((version) => version + 1);
+  }
+
+  get error() {
+    this.#errorVersion[0]();
+    return this.#errorValue;
+  }
+  set error(value: UpdateFailure | null) {
+    this.#errorValue = value;
+    this.#errorVersion[1]((version) => version + 1);
+  }
+
+  get checking() {
+    this.#checkingVersion[0]();
+    return this.#checkingValue;
+  }
+  set checking(value: boolean) {
+    this.#checkingValue = value;
+    this.#checkingVersion[1]((version) => version + 1);
+  }
+
+  get installing() {
+    this.#installingVersion[0]();
+    return this.#installingValue;
+  }
+  set installing(value: boolean) {
+    this.#installingValue = value;
+    this.#installingVersion[1]((version) => version + 1);
+  }
+
+  get progress() {
+    this.#progressVersion[0]();
+    return this.#progressValue;
+  }
+  set progress(value: UpdateProgress | null) {
+    this.#progressValue = value;
+    this.#progressVersion[1]((version) => version + 1);
+  }
 
   async check(
     manual: boolean,
@@ -25,7 +77,7 @@ export class UpdateController {
     try {
       const status = await checkForApplicationUpdates();
       this.status = status;
-      onChecked(new SvelteDate().toISOString());
+      onChecked(new Date().toISOString());
       if (manual) onMessage(updateCheckMessage(status));
       return status;
     } catch (error) {

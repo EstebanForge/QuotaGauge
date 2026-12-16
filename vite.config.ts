@@ -1,8 +1,8 @@
 import { configDefaults, defineConfig } from 'vitest/config';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import solid from '@solidjs/vite-plugin';
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [solid()],
   resolve: {
     conditions: ['browser'],
   },

@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js';
 import { getAppSettings, saveAppSettings } from './backend';
 import type { AppSettings, SettingsViewState } from './types';
 
@@ -32,7 +33,10 @@ function errorMessage(error: unknown) {
 }
 
 export class SettingsController {
-  state = $state<SettingsViewState | null>(null);
+  // Solid 2 batches signal writes until microtask; keep authoritative state in a plain field
+  // and publish a version tick so both reactive UI and synchronous imperative callers see it.
+  readonly #stateVersion = createSignal(0);
+  #stateValue: SettingsViewState | null = null;
   #mutationQueue: Promise<void> = Promise.resolve();
   #mutationSequence = 0;
   #mutationGeneration = 0;
@@ -44,6 +48,16 @@ export class SettingsController {
   #serverState: SettingsViewState | null = null;
 
   constructor(private readonly onError: (message: string) => void) {}
+
+  get state() {
+    this.#stateVersion[0]();
+    return this.#stateValue;
+  }
+
+  set state(value: SettingsViewState | null) {
+    this.#stateValue = value;
+    this.#stateVersion[1]((version) => version + 1);
+  }
 
   setState(state: SettingsViewState) {
     if (this.state && !doesNotPrecede(state, this.state)) return;

@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import layoutCss from '../styles/layout.css?raw';
 import sharedComponentCss from '../styles/components.css?raw';
 import tokensCss from '../styles/tokens.css?raw';
-import customizeDetail from './CustomizeProviderDetail.svelte?raw';
-import customizeList from './CustomizeProviderList.svelte?raw';
-import dashboard from './Dashboard.svelte?raw';
-import providerNameSection from './ProviderNameSection.svelte?raw';
-import settings from './SettingsScreen.svelte?raw';
+import customizeDetail from './CustomizeProviderDetail.tsx?raw';
+import customizeList from './CustomizeProviderList.tsx?raw';
+import dashboard from './Dashboard.tsx?raw';
+import settings from './SettingsScreen.tsx?raw';
 import { coLocatedComponentCss } from './uiStyleSources';
 
 const css = `${tokensCss}\n${layoutCss}\n${sharedComponentCss}\n${coLocatedComponentCss}`;
@@ -30,7 +29,7 @@ describe('native UI language contract', () => {
 
   it('keeps Customize concise and free of duplicate status and count copy', () => {
     expect(customizeList).toContain('Notifications, appearance and more');
-    expect(customizeList).toContain('{provider.metrics.length} metrics');
+    expect(customizeList).toContain('{provider().metrics.length} metrics');
     expect(customizeList).not.toContain('Detected locally');
     expect(customizeList).not.toContain('screen-intro');
     expect(customizeList).not.toContain('pinned\n');
@@ -74,7 +73,7 @@ describe('native UI language contract', () => {
     expect(dashboard).toContain('Open Customize');
     expect(dashboard).toContain('Turn on Customize to choose what to show.');
     expect(dashboard).toContain('Customize…');
-    expect(dashboard).toContain('Refresh {providerDisplayName(menuProvider.id)}');
+    expect(dashboard).toContain('Refresh {providerDisplayName(data().provider.id)}');
     expect(dashboard).not.toContain('Providers Detected');
     expect(dashboard).not.toContain('Starter Provider');
     expect(dashboard).not.toContain("Expand'} On Demand");
@@ -82,11 +81,9 @@ describe('native UI language contract', () => {
   });
 
   it('keeps interactive highlights in the component layer that owns their base style', () => {
-    expect(providerNameSection).toMatch(
-      /\.provider-name-card:focus-within\s*{[^}]*box-shadow: inset 0 0 0 2px/s,
-    );
-    expect(providerNameSection).toMatch(/input\s*{[^}]*display: block;/s);
-    expect(dashboard).toMatch(
+    expect(css).toMatch(/\.provider-name-card:focus-within\s*{[^}]*box-shadow: inset 0 0 0 2px/s);
+    expect(css).toMatch(/\.provider-name-card input\s*{[^}]*display: block;/s);
+    expect(css).toMatch(
       /\.context-menu button:not\(:disabled\):hover,[\s\S]*background: var\(--button-hover\);/,
     );
     expect(sharedComponentCss).not.toContain('.context-menu button:hover');

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import SelectMenu from './SelectMenu.svelte';
+import SelectMenu from './SelectMenu';
 
 const options = [
   { value: 'cost', label: 'Cost' },
@@ -16,7 +17,9 @@ afterEach(() => {
 describe('SelectMenu', () => {
   it('opens an application-styled listbox and selects an option', async () => {
     const onChange = vi.fn();
-    render(SelectMenu, { label: 'Metric', value: 'cost', options, onChange });
+    render(() =>
+      createComponent(SelectMenu, { label: 'Metric', value: 'cost', options, onChange }),
+    );
 
     await fireEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     const listbox = screen.getByRole('listbox', { name: 'Metric' });
@@ -30,7 +33,9 @@ describe('SelectMenu', () => {
   });
 
   it('supports arrow navigation and Escape', async () => {
-    render(SelectMenu, { label: 'Metric', value: 'cost', options, onChange: vi.fn() });
+    render(() =>
+      createComponent(SelectMenu, { label: 'Metric', value: 'cost', options, onChange: vi.fn() }),
+    );
     const trigger = screen.getByRole('combobox', { name: 'Metric' });
 
     await fireEvent.keyDown(trigger, { key: 'ArrowDown' });
@@ -73,7 +78,9 @@ describe('SelectMenu', () => {
       };
     });
 
-    render(SelectMenu, { label: 'Metric', value: 'cost', options, onChange: vi.fn() });
+    render(() =>
+      createComponent(SelectMenu, { label: 'Metric', value: 'cost', options, onChange: vi.fn() }),
+    );
     await fireEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
 
     expect(screen.getByRole('listbox', { name: 'Metric' })).toHaveClass('select-menu__list--above');

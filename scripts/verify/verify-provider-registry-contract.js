@@ -11,12 +11,12 @@ const rustConsumers = [
   'src-tauri/src/commands/settings.rs',
 ];
 const frontendConsumers = [
-  'src/App.svelte',
-  'src/lib/CustomizeProviderDetail.svelte',
-  'src/lib/CustomizeProviderList.svelte',
-  'src/lib/Dashboard.svelte',
-  'src/lib/MetricRenderer.svelte',
-  'src/lib/StatusMetric.svelte',
+  'src/App.tsx',
+  'src/lib/CustomizeProviderDetail.tsx',
+  'src/lib/CustomizeProviderList.tsx',
+  'src/lib/Dashboard.tsx',
+  'src/lib/MetricRenderer.tsx',
+  'src/lib/StatusMetric.tsx',
   'src/lib/metrics.ts',
   'src/lib/shareCard.ts',
 ];

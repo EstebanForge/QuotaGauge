@@ -1,20 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ConfirmationSheet from './ConfirmationSheet.svelte';
+import ConfirmationSheet from './ConfirmationSheet';
 
 afterEach(cleanup);
 
 function show(pending = false) {
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
-  render(ConfirmationSheet, {
-    title: 'Reset All Customization?',
-    message: 'This restores every provider layout.',
-    confirmLabel: 'Reset All',
-    pending,
-    onConfirm,
-    onCancel,
-  });
+  render(() =>
+    createComponent(ConfirmationSheet, {
+      title: 'Reset All Customization?',
+      message: 'This restores every provider layout.',
+      confirmLabel: 'Reset All',
+      pending,
+      onConfirm,
+      onCancel,
+    }),
+  );
   return { onConfirm, onCancel };
 }
 

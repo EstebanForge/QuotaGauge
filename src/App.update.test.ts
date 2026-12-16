@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App.svelte';
+import App from './App';
 import type { SettingsViewState, UpdateProgress } from './lib/types';
 import { liveState, providerCatalog, settingsState } from './test/appFixtures';
 
@@ -74,7 +75,7 @@ describe('QuotaGauge update lifecycle', () => {
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)',
     );
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -102,7 +103,7 @@ describe('QuotaGauge update lifecycle', () => {
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
     );
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -129,7 +130,7 @@ describe('QuotaGauge update lifecycle', () => {
         });
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -139,11 +140,13 @@ describe('QuotaGauge update lifecycle', () => {
     expect(screen.getByText('New release')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('region', { name: 'Update Available' })).not.toBeInTheDocument();
-    expect(mocks.invoke).toHaveBeenCalledWith(
-      'save_app_settings',
-      expect.objectContaining({
-        settings: expect.objectContaining({ dismissedUpdateVersion: '0.2.0' }),
-      }),
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({ dismissedUpdateVersion: '0.2.0' }),
+        }),
+      ),
     );
   });
 
@@ -164,7 +167,7 @@ describe('QuotaGauge update lifecycle', () => {
       if (command === 'open_update_page') return Promise.resolve();
       return Promise.resolve();
     });
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -197,7 +200,7 @@ describe('QuotaGauge update lifecycle', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));
@@ -249,7 +252,7 @@ describe('QuotaGauge update lifecycle', () => {
       return Promise.resolve();
     });
 
-    render(App);
+    render(() => createComponent(App, {}));
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
     await fireEvent.click(screen.getByRole('button', { name: 'Check for Updates…' }));

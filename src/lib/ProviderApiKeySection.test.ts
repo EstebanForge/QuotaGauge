@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { createComponent } from 'solid-js';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ProviderApiKeySection from './ProviderApiKeySection.svelte';
+import ProviderApiKeySection from './ProviderApiKeySection';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
@@ -24,10 +25,12 @@ describe('ProviderApiKeySection', () => {
   afterEach(cleanup);
 
   it('saves a new key through the provider capability without rendering it afterward', async () => {
-    render(ProviderApiKeySection, {
-      providerId: 'openrouter',
-      providerName: 'OpenRouter',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'openrouter',
+        providerName: 'OpenRouter',
+      }),
+    );
     expect(await screen.findByRole('region', { name: 'OpenRouter API Key' })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     const input = screen.getByLabelText('OpenRouter API key');
@@ -62,10 +65,12 @@ describe('ProviderApiKeySection', () => {
       }
       return Promise.reject(new Error(`unexpected command ${command}`));
     });
-    render(ProviderApiKeySection, {
-      providerId: 'openrouter',
-      providerName: 'OpenRouter',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'openrouter',
+        providerName: 'OpenRouter',
+      }),
+    );
     await screen.findByRole('region', { name: 'OpenRouter API Key' });
     await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByRole('textbox', { name: 'OpenRouter API key source' })).toHaveValue(
@@ -132,10 +137,12 @@ describe('ProviderApiKeySection', () => {
       }
       return Promise.reject(new Error(`unexpected command ${command}`));
     });
-    render(ProviderApiKeySection, {
-      providerId: 'openrouter',
-      providerName: 'OpenRouter',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'openrouter',
+        providerName: 'OpenRouter',
+      }),
+    );
     await screen.findByRole('region', { name: 'OpenRouter API Key' });
     await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByRole('textbox', { name: 'OpenRouter API key source' })).toHaveValue(
@@ -166,10 +173,12 @@ describe('ProviderApiKeySection', () => {
       }
       return Promise.reject(new Error(`unexpected command ${command}`));
     });
-    render(ProviderApiKeySection, {
-      providerId: 'openrouter',
-      providerName: 'OpenRouter',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'openrouter',
+        providerName: 'OpenRouter',
+      }),
+    );
 
     await screen.findByRole('region', { name: 'OpenRouter API Key' });
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -189,10 +198,12 @@ describe('ProviderApiKeySection', () => {
 
   it('stays absent for providers without the API-key capability', async () => {
     mocks.invoke.mockResolvedValue(null);
-    render(ProviderApiKeySection, {
-      providerId: 'codex',
-      providerName: 'Codex',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'codex',
+        providerName: 'Codex',
+      }),
+    );
     await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith('get_provider_api_key_state', {
         providerId: 'codex',
@@ -205,10 +216,12 @@ describe('ProviderApiKeySection', () => {
     mocks.invoke.mockRejectedValue(
       'Linux Secret Service is unavailable. Start or unlock your keyring and try again.',
     );
-    render(ProviderApiKeySection, {
-      providerId: 'openrouter',
-      providerName: 'OpenRouter',
-    });
+    render(() =>
+      createComponent(ProviderApiKeySection, {
+        providerId: 'openrouter',
+        providerName: 'OpenRouter',
+      }),
+    );
 
     expect(await screen.findByRole('region', { name: 'OpenRouter API Key' })).toBeInTheDocument();
     expect(await screen.findByRole('alert')).toHaveTextContent(

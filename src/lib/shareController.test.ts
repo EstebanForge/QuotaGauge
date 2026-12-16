@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createShareController } from './shareController.svelte';
+import { createShareController } from './shareController';
 
 describe('shareController', () => {
   beforeEach(() => {

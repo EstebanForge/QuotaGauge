@@ -1,3 +1,4 @@
+import { createMemo, createSignal } from 'solid-js';
 import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import {
   beginPanelResize,
@@ -43,14 +44,33 @@ export function createWindowController(options: WindowControllerOptions) {
   let lastKeyboardActivity = Number.NEGATIVE_INFINITY;
 
   // Panel sizing: the resize edge, the manual/automatic height mode and the drag grip
-  // choreography. All native calls funnel through here so App.svelte only renders.
-  let resizeEdge = $state<PanelResizeEdge>(options.initialResizeEdge);
-  let panelHeightMode = $state<PanelHeightMode>('automatic');
+  // choreography. All native calls funnel through here so App.tsx only renders.
+  const [resizeEdgeVersion, setResizeEdgeVersion] = createSignal(0);
+  let resizeEdgeValue: PanelResizeEdge = options.initialResizeEdge;
+  const resizeEdge = () => {
+    resizeEdgeVersion();
+    return resizeEdgeValue;
+  };
+  const setResizeEdge = (next: PanelResizeEdge) => {
+    resizeEdgeValue = next;
+    setResizeEdgeVersion((version) => version + 1);
+  };
+
+  const [panelHeightModeVersion, setPanelHeightModeVersion] = createSignal(0);
+  let panelHeightModeValue: PanelHeightMode = 'automatic';
+  const panelHeightMode = () => {
+    panelHeightModeVersion();
+    return panelHeightModeValue;
+  };
+  const setPanelHeightMode = (next: PanelHeightMode) => {
+    panelHeightModeValue = next;
+    setPanelHeightModeVersion((version) => version + 1);
+  };
   let panelHeightModeRequest = 0;
   let panelHeightModeMutation: Promise<void> = Promise.resolve();
   let lastResizeGripPointerAt = Number.NEGATIVE_INFINITY;
   let panelResizeOperation: Promise<void> | null = null;
-  const renderedResizeEdge = $derived(options.floating() ? 'bottom' : resizeEdge);
+  const renderedResizeEdge = createMemo(() => (options.floating() ? 'bottom' : resizeEdge()));
 
   // macOS WebKit seeds keyboard-style focus to the first tabbable element (the first card's drag
   // grip) when the panel window resizes, painting a stray focus ring for pointer users.
@@ -96,7 +116,7 @@ export function createWindowController(options: WindowControllerOptions) {
     if (typeof window === 'undefined') return;
     cancelPendingResize();
     window.clearTimeout(contentMorphTimer);
-    contentMorphActive = panelHeightMode === 'automatic' && !options.reducedMotion();
+    contentMorphActive = panelHeightMode() === 'automatic' && !options.reducedMotion();
     if (!contentMorphActive) {
       scheduleFit();
       return;
@@ -139,7 +159,11 @@ export function createWindowController(options: WindowControllerOptions) {
     const pageHeight = renderedHeight > 0 ? renderedHeight : page.offsetHeight || page.scrollHeight;
     stage.style.height = `${pageHeight}px`;
 
-    if (panelHeightMode !== 'automatic' || !('__TAURI_INTERNALS__' in window) || !resizeAvailable) {
+    if (
+      panelHeightMode() !== 'automatic' ||
+      !('__TAURI_INTERNALS__' in window) ||
+      !resizeAvailable
+    ) {
       scheduleDropSeededHandleFocus();
       return;
     }
@@ -198,7 +222,7 @@ export function createWindowController(options: WindowControllerOptions) {
     const started = performance.now();
     const motion = springMotion(false);
     const animate = (time: number) => {
-      if (generation !== resizeGeneration || panelHeightMode !== 'automatic') return;
+      if (generation !== resizeGeneration || panelHeightMode() !== 'automatic') return;
       const progress = Math.min(1, (time - started) / motion.duration);
       const eased = motion.easing(progress);
       void resize(Math.round(current + (target - current) * eased));
@@ -212,7 +236,7 @@ export function createWindowController(options: WindowControllerOptions) {
     if (resizeInFlight) return;
     resizeInFlight = true;
     try {
-      while (pendingResizeHeight !== null && resizeAvailable && panelHeightMode === 'automatic') {
+      while (pendingResizeHeight !== null && resizeAvailable && panelHeightMode() === 'automatic') {
         const nextHeight = pendingResizeHeight;
         pendingResizeHeight = null;
         await fitPanelToContent(nextHeight);
@@ -237,7 +261,7 @@ export function createWindowController(options: WindowControllerOptions) {
   function updateResizeEdge() {
     if (!('__TAURI_INTERNALS__' in window)) return;
     void getPanelResizeEdge()
-      .then((edge) => (resizeEdge = edge))
+      .then((edge) => setResizeEdge(edge))
       .catch(() => undefined);
   }
 
@@ -247,7 +271,7 @@ export function createWindowController(options: WindowControllerOptions) {
     void getPanelHeightMode()
       .then((mode) => {
         if (request !== panelHeightModeRequest) return;
-        panelHeightMode = mode;
+        setPanelHeightMode(mode);
         if (mode === 'automatic') scheduleFit();
       })
       .catch(() => undefined);
@@ -255,7 +279,7 @@ export function createWindowController(options: WindowControllerOptions) {
 
   function acceptHeightMode(mode: PanelHeightMode) {
     panelHeightModeRequest += 1;
-    panelHeightMode = mode;
+    setPanelHeightMode(mode);
   }
 
   function handlePanelResizePointerDown(event: PointerEvent) {
@@ -277,7 +301,7 @@ export function createWindowController(options: WindowControllerOptions) {
       try {
         await panelHeightModeMutation;
         const edge = await beginPanelResize();
-        resizeEdge = edge;
+        setResizeEdge(edge);
         // The native begin command has already persisted the current height as manual. Mirroring it
         // here stops any in-flight frontend auto-fit without waiting for the first resize event.
         acceptHeightMode('manual');
@@ -328,10 +352,10 @@ export function createWindowController(options: WindowControllerOptions) {
     scheduleFit,
     sizing: {
       get mode() {
-        return panelHeightMode;
+        return panelHeightMode();
       },
       get resizeEdge() {
-        return renderedResizeEdge;
+        return renderedResizeEdge();
       },
       get settled() {
         return panelHeightModeMutation;

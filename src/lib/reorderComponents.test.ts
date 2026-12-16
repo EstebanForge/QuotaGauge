@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { createComponent, createSignal, flush } from 'solid-js';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { providerCatalogIndex } from '../test/appFixtures';
-import CustomizeProviderDetail from './CustomizeProviderDetail.svelte';
-import CustomizeProviderList from './CustomizeProviderList.svelte';
+import CustomizeProviderDetail from './CustomizeProviderDetail';
+import CustomizeProviderList from './CustomizeProviderList';
 import type { AppSettings } from './types';
 
 afterEach(cleanup);
@@ -92,17 +93,19 @@ async function drag(
 describe('pointer reorder integrations', () => {
   it('renames an observed Claude card from its dedicated Name section', async () => {
     const onChange = vi.fn();
-    render(CustomizeProviderDetail, {
-      settings,
-      providerId: 'claude',
-      catalog: providerCatalogIndex,
-      renamableProviderIds: ['claude'],
-      onChange,
-      onNameChange: onChange,
-      onReorderStart: vi.fn(),
-      onReorderEnd: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderDetail, {
+        settings,
+        providerId: 'claude',
+        catalog: providerCatalogIndex,
+        renamableProviderIds: ['claude'],
+        onChange,
+        onNameChange: onChange,
+        onReorderStart: vi.fn(),
+        onReorderEnd: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const input = screen.getByRole('textbox', { name: 'Name for Claude' });
     expect(input).toHaveAttribute('placeholder', 'Claude');
@@ -116,17 +119,19 @@ describe('pointer reorder integrations', () => {
 
   it('cancels a card-name draft with Escape', async () => {
     const onNameChange = vi.fn();
-    render(CustomizeProviderDetail, {
-      settings: { ...settings, providerNames: { claude: 'Work' } },
-      providerId: 'claude',
-      catalog: providerCatalogIndex,
-      renamableProviderIds: ['claude'],
-      onChange: vi.fn(),
-      onNameChange,
-      onReorderStart: vi.fn(),
-      onReorderEnd: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderDetail, {
+        settings: { ...settings, providerNames: { claude: 'Work' } },
+        providerId: 'claude',
+        catalog: providerCatalogIndex,
+        renamableProviderIds: ['claude'],
+        onChange: vi.fn(),
+        onNameChange,
+        onReorderStart: vi.fn(),
+        onReorderEnd: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const input = screen.getByRole('textbox', { name: 'Name for Claude' });
     await fireEvent.input(input, { target: { value: 'Discard me' } });
@@ -144,17 +149,22 @@ describe('pointer reorder integrations', () => {
     const credits = metrics.find((metric) => metric.id === 'codex.credits')!;
     credits.enabled = false;
 
-    const { rerender } = render(CustomizeProviderDetail, {
-      settings: independent,
-      providerId: 'codex',
-      catalog: providerCatalogIndex,
-      renamableProviderIds: [],
-      onChange,
-      onNameChange: vi.fn(),
-      onReorderStart: vi.fn(),
-      onReorderEnd: vi.fn(),
-      reducedMotion: false,
-    });
+    const [currentSettings, setCurrentSettings] = createSignal(independent);
+    render(() =>
+      createComponent(CustomizeProviderDetail, {
+        get settings() {
+          return currentSettings();
+        },
+        providerId: 'codex',
+        catalog: providerCatalogIndex,
+        renamableProviderIds: [],
+        onChange,
+        onNameChange: vi.fn(),
+        onReorderStart: vi.fn(),
+        onReorderEnd: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     await fireEvent.click(screen.getByRole('button', { name: 'Pin Extra Usage' }));
     const starred = onChange.mock.calls.at(-1)![0] as AppSettings;
@@ -165,7 +175,8 @@ describe('pointer reorder integrations', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Starred for menu bar');
 
     onChange.mockClear();
-    await rerender({ settings: starred });
+    setCurrentSettings(starred);
+    flush();
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Show Session' }));
     const hidden = onChange.mock.calls.at(-1)![0] as AppSettings;
     const hiddenSession = hidden.providers
@@ -176,17 +187,19 @@ describe('pointer reorder integrations', () => {
 
   it('shakes the denied star control while preserving the two-star cap', async () => {
     const onChange = vi.fn();
-    render(CustomizeProviderDetail, {
-      settings,
-      providerId: 'codex',
-      catalog: providerCatalogIndex,
-      renamableProviderIds: [],
-      onChange,
-      onNameChange: vi.fn(),
-      onReorderStart: vi.fn(),
-      onReorderEnd: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderDetail, {
+        settings,
+        providerId: 'codex',
+        catalog: providerCatalogIndex,
+        renamableProviderIds: [],
+        onChange,
+        onNameChange: vi.fn(),
+        onReorderStart: vi.fn(),
+        onReorderEnd: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const button = screen.getByRole('button', { name: 'Pin Extra Usage' });
     const animate = vi.fn();
@@ -202,16 +215,18 @@ describe('pointer reorder integrations', () => {
     const onChange = vi.fn();
     const onReorderStart = vi.fn();
     const onReorderEnd = vi.fn();
-    render(CustomizeProviderList, {
-      settings,
-      catalog: providerCatalogIndex,
-      onOpen: vi.fn(),
-      onChange,
-      onReorderStart,
-      onReorderEnd,
-      onSettings: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderList, {
+        settings,
+        catalog: providerCatalogIndex,
+        onOpen: vi.fn(),
+        onChange,
+        onReorderStart,
+        onReorderEnd,
+        onSettings: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const rows = screen.getAllByRole('listitem');
     const codex = rows.find((row) => row.textContent?.includes('Codex'))!;
@@ -229,16 +244,18 @@ describe('pointer reorder integrations', () => {
     const onChange = vi.fn();
     const onReorderStart = vi.fn();
     const onReorderEnd = vi.fn();
-    render(CustomizeProviderList, {
-      settings,
-      catalog: providerCatalogIndex,
-      onOpen: vi.fn(),
-      onChange,
-      onReorderStart,
-      onReorderEnd,
-      onSettings: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderList, {
+        settings,
+        catalog: providerCatalogIndex,
+        onOpen: vi.fn(),
+        onChange,
+        onReorderStart,
+        onReorderEnd,
+        onSettings: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const handle = screen.getByRole('button', { name: 'Move Codex' });
     handle.focus();
@@ -253,17 +270,19 @@ describe('pointer reorder integrations', () => {
 
   it('moves a metric across Customize sections through the same pointer engine', async () => {
     const onChange = vi.fn();
-    render(CustomizeProviderDetail, {
-      settings,
-      providerId: 'codex',
-      catalog: providerCatalogIndex,
-      renamableProviderIds: [],
-      onChange,
-      onNameChange: vi.fn(),
-      onReorderStart: vi.fn(),
-      onReorderEnd: vi.fn(),
-      reducedMotion: false,
-    });
+    render(() =>
+      createComponent(CustomizeProviderDetail, {
+        settings,
+        providerId: 'codex',
+        catalog: providerCatalogIndex,
+        renamableProviderIds: [],
+        onChange,
+        onNameChange: vi.fn(),
+        onReorderStart: vi.fn(),
+        onReorderEnd: vi.fn(),
+        reducedMotion: false,
+      }),
+    );
 
     const weekly = screen.getByText('Weekly').closest('.customize-metric-row') as HTMLElement;
     const credits = screen.getByText('Extra Usage').closest('.customize-metric-row') as HTMLElement;

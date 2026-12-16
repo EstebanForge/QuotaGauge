@@ -1,7 +1,7 @@
 node_modules/
 dist/
 coverage/
-.svelte-kit/
+*.tsbuildinfo
 src-tauri/target/
 src-tauri/gen/
 *.log
