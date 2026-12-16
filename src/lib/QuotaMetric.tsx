@@ -212,7 +212,7 @@ export default function QuotaMetric(props: Props) {
           aria-valuenow={used()}
         >
           <span
-            class={['meter__fill', { 'meter__fill--visible': fillPercent() > 0 }]}
+            class="meter__fill"
             style={{ '--fill-percent': `${fillPercent()}%` }}
           ></span>
         </div>

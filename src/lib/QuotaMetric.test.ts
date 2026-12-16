@@ -59,6 +59,20 @@ function showAlways(value: QuotaWindow) {
 }
 
 describe('quota pacing presentation', () => {
+  it('renders the fill at its final width with no entrance gating', () => {
+    const { container } = show(quota(60));
+    const fill = container.querySelector('.meter__fill');
+    expect(fill).not.toHaveClass('meter__fill--visible');
+    expect(fill).toHaveStyle('--fill-percent: 40%');
+  });
+
+  it('marks an empty fill as zero percent instead of hiding it with a class', () => {
+    const { container } = show(quota(100));
+    const fill = container.querySelector('.meter__fill');
+    expect(fill).not.toHaveClass('meter__fill--visible');
+    expect(fill).toHaveStyle('--fill-percent: 0%');
+  });
+
   it('shows the flame, run-out time, and projection tooltip', async () => {
     const onToggleReset = vi.fn();
     const { container } = show(quota(60), onToggleReset);
