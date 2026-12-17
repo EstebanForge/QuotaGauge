@@ -18,9 +18,13 @@ QuotaGauge checks for updates automatically. Update payloads are cryptographical
 
 ## Package signing
 
-There's no package signing. Windows installers are not Authenticode-signed, so SmartScreen may ask for confirmation on first run. Easy as:
+With native signing, Windows installers are Authenticode-signed and macOS builds are Developer ID signed and notarized. Without native signing, Windows installers are unsigned, so SmartScreen may ask for confirmation on first run, and macOS builds are only ad-hoc signed, so Gatekeeper may block the first open. For an unsigned Windows installer:
 
 > More info → Run anyway (on Windows SmartScreen alert)
+
+For an unsigned macOS build:
+
+> Right-click the app → Open (first launch only)
 
 Download QuotaGauge only from this repository's official release page. Each release's notes state its exact native-signing status.
 
