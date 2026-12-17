@@ -126,6 +126,77 @@ describe('hybrid window controller', () => {
     controller.dispose();
   });
 
+  it('cancels an in-flight spring when the panel already matches the target height', async () => {
+    mocks.getCurrentWindow.mockReturnValue({
+      scaleFactor: vi.fn().mockResolvedValue(1),
+      innerSize: vi
+        .fn()
+        .mockResolvedValueOnce({ width: 320, height: 200 })
+        .mockResolvedValue({ width: 320, height: 430 }),
+    });
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => false,
+      reordering: () => false,
+      floating: () => false,
+      initialResizeEdge: 'bottom' as const,
+      reducedMotion: () => false,
+      onError: vi.fn(),
+    });
+
+    controller.scheduleFit();
+    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalled());
+
+    // Second fit reads current === target; the closeness return must still kill the spring.
+    // One already-queued frame may drain after the cancel, so assert on the settled count.
+    controller.scheduleFit();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const callsAtCancel = mocks.fitPanelToContent.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(callsAtCancel);
+    controller.dispose();
+  });
+
+  it('keeps the snap across later observer-driven fits', async () => {
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => false,
+      reordering: () => false,
+      floating: () => false,
+      initialResizeEdge: 'bottom' as const,
+      reducedMotion: () => false,
+      onError: vi.fn(),
+    });
+
+    controller.scheduleFit(true);
+    controller.scheduleFit();
+
+    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('snaps to the final height instead of animating when the panel regains focus', async () => {
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => false,
+      reordering: () => false,
+      floating: () => false,
+      initialResizeEdge: 'bottom' as const,
+      reducedMotion: () => false,
+      onError: vi.fn(),
+    });
+
+    controller.scheduleFit(true);
+
+    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
   it('uses the monitor cap for oversized automatic content', async () => {
     const page = document.querySelector<HTMLElement>('.screen-page')!;
     page.getBoundingClientRect = vi.fn(

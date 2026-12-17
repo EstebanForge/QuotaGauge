@@ -639,7 +639,9 @@ export default function App() {
       void settingsController.refreshIfIdle();
       windowController.sizing.updateEdge();
       windowController.sizing.updateMode();
-      scheduleWindowFit();
+      // Opening the panel must land on its final height at once; a spring resize here reads as a
+      // rogue animation on every tray click.
+      windowController.scheduleFit(true);
     };
     windowController.sizing.updateEdge();
     windowController.sizing.updateMode();

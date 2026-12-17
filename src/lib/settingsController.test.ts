@@ -157,6 +157,27 @@ describe('SettingsController', () => {
     expect(controller.state?.settingsRevision).toBe(1);
   });
 
+  it('keeps the state object when a focus refresh returns an unchanged state', async () => {
+    const initial = settingsView('system');
+    const controller = new SettingsController(vi.fn());
+    controller.setState(initial);
+    mocks.getAppSettings.mockResolvedValue(structuredClone(initial));
+
+    await controller.refreshIfIdle();
+
+    expect(controller.state).toBe(initial);
+  });
+
+  it('replaces the state object when a focus refresh returns a changed state', async () => {
+    const controller = new SettingsController(vi.fn());
+    controller.setState(settingsView('system'));
+    mocks.getAppSettings.mockResolvedValue(settingsView('dark', 1));
+
+    await controller.refreshIfIdle();
+
+    expect(controller.state?.settings.theme).toBe('dark');
+  });
+
   it('never replaces a newer account state with an older response', () => {
     const controller = new SettingsController(vi.fn());
     controller.setState(settingsView('dark', 2, 2));

@@ -211,10 +211,7 @@ export default function QuotaMetric(props: Props) {
           aria-valuemax={100}
           aria-valuenow={used()}
         >
-          <span
-            class="meter__fill"
-            style={{ '--fill-percent': `${fillPercent()}%` }}
-          ></span>
+          <span class="meter__fill" style={{ '--fill-percent': `${fillPercent()}%` }}></span>
         </div>
         <Show when={showPace() && paceTickPercent() !== null}>
           <span

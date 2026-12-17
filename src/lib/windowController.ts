@@ -129,19 +129,26 @@ export function createWindowController(options: WindowControllerOptions) {
     }, duration + 34);
   }
 
-  function scheduleFit() {
+  let pendingSnap = false;
+  let lastStageHeight = '';
+
+  function scheduleFit(snap = false) {
     if (typeof window === 'undefined') return;
     if (shouldDefer()) {
       window.cancelAnimationFrame(measureFrame);
       cancelPendingResize();
       return;
     }
+    // A later ResizeObserver/MutationObserver fit must not downgrade a pending snap to a spring.
+    pendingSnap ||= snap;
     window.cancelAnimationFrame(measureFrame);
     measureFrame = window.requestAnimationFrame(() => void fit());
   }
 
   async function fit() {
     if (shouldDefer()) return;
+    const snap = pendingSnap;
+    pendingSnap = false;
     // A cancel (drag, morph) that lands while the awaits below are in flight
     // must abort this fit, not be overwritten by its resize.
     const startGeneration = resizeGeneration;
@@ -157,7 +164,11 @@ export function createWindowController(options: WindowControllerOptions) {
 
     const renderedHeight = page.getBoundingClientRect().height;
     const pageHeight = renderedHeight > 0 ? renderedHeight : page.offsetHeight || page.scrollHeight;
-    stage.style.height = `${pageHeight}px`;
+    const stageHeight = `${pageHeight}px`;
+    if (lastStageHeight !== stageHeight) {
+      lastStageHeight = stageHeight;
+      stage.style.height = stageHeight;
+    }
 
     if (
       panelHeightMode() !== 'automatic' ||
@@ -216,6 +227,11 @@ export function createWindowController(options: WindowControllerOptions) {
     window.cancelAnimationFrame(resizeFrame);
     if (Math.abs(current - target) < 1) {
       scheduleDropSeededHandleFocus();
+      return;
+    }
+
+    if (snap) {
+      await resize(target);
       return;
     }
 

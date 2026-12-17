@@ -1490,6 +1490,40 @@ describe('QuotaGauge dashboard', () => {
     }
   });
 
+  it('leaves the rendered panel untouched when a focus refresh returns unchanged settings', async () => {
+    const defaultInvoke = mocks.invoke.getMockImplementation()!;
+    let settingsReads = 0;
+    mockInvoke((command: string, args?: InvokeArgs) => {
+      if (command === 'get_app_settings') {
+        settingsReads += 1;
+        return Promise.resolve(structuredClone(settingsState));
+      }
+      return defaultInvoke(command, args);
+    });
+
+    render(() => createComponent(App, {}));
+    await screen.findByText('Plus');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((mutations) => records.push(...mutations));
+    const page = document.querySelector('.screen-page');
+    expect(page).toBeTruthy();
+    observer.observe(page!, { childList: true, subtree: true, characterData: true });
+
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(settingsReads).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    observer.disconnect();
+
+    expect(
+      records.map((record) => ({
+        type: record.type,
+        target: (record.target as Element).nodeName,
+      })),
+    ).toEqual([]);
+  });
+
   it('lets the app preference reduce animations independently of the system setting', async () => {
     const originalMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockReturnValue({

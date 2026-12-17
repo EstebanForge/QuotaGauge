@@ -61,8 +61,11 @@ export class SettingsController {
 
   setState(state: SettingsViewState) {
     if (this.state && !doesNotPrecede(state, this.state)) return;
-    this.state = state;
     if (this.#pendingMutations === 0) this.#recordServerState(state);
+    // Replacing the object with an equal payload re-runs every settings reader, which repaints the
+    // panel on each window focus; keep the current object so an unchanged refresh stays invisible.
+    if (this.state && JSON.stringify(state) === JSON.stringify(this.state)) return;
+    this.state = state;
   }
 
   acceptExternalState(state: SettingsViewState) {
