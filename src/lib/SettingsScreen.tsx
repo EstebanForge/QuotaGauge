@@ -3,6 +3,7 @@ import type { PanelHeightMode } from './backend';
 import Icon from './Icon';
 import type { DesktopPlatform } from './platform';
 import SelectMenu from './SelectMenu';
+import { parseRefreshIntervalMinutes, REFRESH_INTERVAL_OPTIONS_MINUTES } from './refreshInterval';
 import type {
   AppSettings,
   NotificationPreferences,
@@ -151,6 +152,23 @@ export default function SettingsScreen(props: Props) {
             onChange={(event) => patch({ launchAtLogin: event.currentTarget.checked })}
           />
         </label>
+        <div class="setting-row">
+          <span>
+            <b>Refresh Interval</b>
+          </span>
+          <SelectMenu
+            label="Refresh Interval"
+            value={String(settings().refreshIntervalMinutes)}
+            options={REFRESH_INTERVAL_OPTIONS_MINUTES.map((minutes) => ({
+              value: String(minutes),
+              label: `${minutes} minutes`,
+            }))}
+            onChange={(value) => {
+              const minutes = parseRefreshIntervalMinutes(value);
+              if (minutes !== null) patch({ refreshIntervalMinutes: minutes });
+            }}
+          />
+        </div>
         <div class="setting-row">
           <span>
             <b>Global Shortcut</b>

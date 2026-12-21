@@ -45,7 +45,7 @@ Each provider has its own guide with everything it reads and where it reads it f
 - Pacing alerts: will your quota last until the next reset?
 - Custom layouts: reorder providers, hide rows, choose what stays visible
 - Launch at login, global shortcut, system theme
-- Cached values show instantly, refreshes happen in the background
+- Cached values show instantly, refreshes happen in the background on a configurable 5, 10, or 30 minute interval (default 10 minutes, previously 5)
 
 Everything runs locally. No account, no cloud backend, no analytics, no telemetry of its own.
 

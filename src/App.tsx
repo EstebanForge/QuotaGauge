@@ -962,7 +962,13 @@ export default function App() {
                 >
                   <span>QuotaGauge {appVersion()}</span>
                   <small>
-                    {anyRefreshing() ? 'Updating…' : nextUpdateLabel(lastFullRefresh(), now())}
+                    {anyRefreshing()
+                      ? 'Updating…'
+                      : nextUpdateLabel(
+                          lastFullRefresh(),
+                          now(),
+                          currentSettings().settings.refreshIntervalMinutes,
+                        )}
                   </small>
                 </button>
                 <Show when={screen() === 'dashboard'}>

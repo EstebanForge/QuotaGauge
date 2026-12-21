@@ -577,6 +577,8 @@ pub struct AppSettings {
     pub time_format: TimeFormatPreference,
     pub always_show_pacing: bool,
     pub launch_at_login: bool,
+    #[serde(default = "default_refresh_interval_minutes")]
+    pub refresh_interval_minutes: u64,
     pub auto_check_updates: bool,
     pub dismissed_update_version: Option<String>,
     pub last_update_check_at: Option<DateTime<Utc>>,
@@ -602,6 +604,7 @@ impl Default for AppSettings {
             time_format: TimeFormatPreference::System,
             always_show_pacing: false,
             launch_at_login: false,
+            refresh_interval_minutes: crate::policy::DEFAULT_REFRESH_INTERVAL_MINUTES,
             auto_check_updates: true,
             dismissed_update_version: None,
             last_update_check_at: None,
@@ -611,6 +614,10 @@ impl Default for AppSettings {
             detection_notice_dismissed: false,
         }
     }
+}
+
+fn default_refresh_interval_minutes() -> u64 {
+    crate::policy::DEFAULT_REFRESH_INTERVAL_MINUTES
 }
 
 impl AppSettings {
@@ -648,6 +655,7 @@ mod tests {
         let object = value.as_object_mut().unwrap();
         object.remove("dismissedUpdateVersion");
         object.remove("lastUpdateCheckAt");
+        object.remove("refreshIntervalMinutes");
         object.remove("logLevel");
         object.remove("providerNames");
         object.remove("reduceAnimations");
@@ -656,6 +664,7 @@ mod tests {
         assert_eq!(settings.dismissed_update_version, None);
         assert!(settings.provider_names.is_empty());
         assert_eq!(settings.last_update_check_at, None);
+        assert_eq!(settings.refresh_interval_minutes, 10);
         assert_eq!(settings.log_level, LogLevel::Info);
         assert!(!settings.reduce_animations);
     }

@@ -727,6 +727,8 @@ fn normalize_with_persisted_accounts(
     let catalog = registry.catalog();
     let migrating_to_multi_provider = settings.schema_version < 3;
     settings.schema_version = 7;
+    settings.refresh_interval_minutes =
+        crate::policy::normalize_refresh_interval_minutes(settings.refresh_interval_minutes);
     settings.dismissed_update_version = settings
         .dismissed_update_version
         .take()
@@ -2032,6 +2034,21 @@ mod tests {
             settings.provider_names.get("codex").map(String::as_str),
             Some("Work Codex")
         );
+    }
+
+    #[test]
+    fn refresh_interval_normalizes_to_the_offered_values() {
+        let catalog = catalog();
+        let mut settings = default_settings(&catalog, &HashSet::new());
+        assert_eq!(settings.refresh_interval_minutes, 10);
+
+        settings.refresh_interval_minutes = 30;
+        normalize(&catalog, &mut settings, &HashSet::new());
+        assert_eq!(settings.refresh_interval_minutes, 30);
+
+        settings.refresh_interval_minutes = 15;
+        normalize(&catalog, &mut settings, &HashSet::new());
+        assert_eq!(settings.refresh_interval_minutes, 10);
     }
 
     #[test]

@@ -79,4 +79,52 @@ for (const contract of contracts) {
   }
 }
 
+const policySource = fs.readFileSync(new URL('src-tauri/src/policy.rs', root), 'utf8');
+const refreshIntervalSource = fs.readFileSync(new URL('src/lib/refreshInterval.ts', root), 'utf8');
+
+function rustNumberConstant(name) {
+  const match = policySource.match(new RegExp(`pub const ${name}: u64 = (\\d+);`));
+  if (!match) throw new Error(`Rust refresh interval constant ${name} was not found.`);
+  return Number(match[1]);
+}
+
+function rustNumberArray(name) {
+  const match = policySource.match(
+    new RegExp(`pub const ${name}: \\[u64; \\d+\\] = \\[([^\\]]+)\\];`),
+  );
+  if (!match) throw new Error(`Rust refresh interval array ${name} was not found.`);
+  return match[1].split(',').map((value) => Number(value.trim()));
+}
+
+function typeScriptNumberConstant(name) {
+  const match = refreshIntervalSource.match(new RegExp(`export const ${name} = (\\d+);`));
+  if (!match) throw new Error(`TypeScript refresh interval constant ${name} was not found.`);
+  return Number(match[1]);
+}
+
+function typeScriptNumberArray(name) {
+  const match = refreshIntervalSource.match(
+    new RegExp(`export const ${name} = \\[([^\\]]+)\\] as const;`),
+  );
+  if (!match) throw new Error(`TypeScript refresh interval array ${name} was not found.`);
+  return match[1].split(',').map((value) => Number(value.trim()));
+}
+
+const rustDefault = rustNumberConstant('DEFAULT_REFRESH_INTERVAL_MINUTES');
+const typeScriptDefault = typeScriptNumberConstant('DEFAULT_REFRESH_INTERVAL_MINUTES');
+const rustOptions = rustNumberArray('REFRESH_INTERVAL_OPTIONS_MINUTES');
+const typeScriptOptions = typeScriptNumberArray('REFRESH_INTERVAL_OPTIONS_MINUTES');
+if (rustDefault !== typeScriptDefault) {
+  throw new Error(
+    `Refresh interval default mismatch; Rust: ${rustDefault}; TypeScript: ${typeScriptDefault}.`,
+  );
+}
+if (JSON.stringify(rustOptions) !== JSON.stringify(typeScriptOptions)) {
+  throw new Error(
+    `Refresh interval options mismatch; Rust: ${rustOptions.join(', ')}; ` +
+      `TypeScript: ${typeScriptOptions.join(', ')}.`,
+  );
+}
+
 console.log(`${contracts.length} Rust/TypeScript model field contracts match.`);
+console.log('Refresh interval defaults and options match.');

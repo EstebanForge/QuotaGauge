@@ -46,6 +46,7 @@ describe('native UI language contract', () => {
     for (const label of [
       'General',
       'Launch at Login',
+      'Refresh Interval',
       'Global Shortcut',
       'Icon Style',
       'Appearance',

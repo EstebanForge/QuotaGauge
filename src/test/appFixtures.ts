@@ -287,6 +287,7 @@ export const settingsState: SettingsViewState = {
     timeFormat: 'system',
     alwaysShowPacing: false,
     launchAtLogin: false,
+    refreshIntervalMinutes: 10,
     autoCheckUpdates: true,
     dismissedUpdateVersion: null,
     lastUpdateCheckAt: null,

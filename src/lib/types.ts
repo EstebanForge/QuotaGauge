@@ -154,6 +154,8 @@ export interface NotificationPreferences {
   willRunOut: boolean;
 }
 
+import type { RefreshIntervalMinutes } from './refreshInterval';
+
 export interface AppSettings {
   schemaVersion: number;
   providers: ProviderLayout[];
@@ -168,6 +170,7 @@ export interface AppSettings {
   timeFormat: 'system' | 'twelveHour' | 'twentyFourHour';
   alwaysShowPacing: boolean;
   launchAtLogin: boolean;
+  refreshIntervalMinutes: RefreshIntervalMinutes;
   autoCheckUpdates: boolean;
   dismissedUpdateVersion: string | null;
   lastUpdateCheckAt: string | null;

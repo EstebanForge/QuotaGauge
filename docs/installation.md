@@ -32,6 +32,10 @@ Download QuotaGauge only from this repository's official release page. Each rele
 
 On first launch, QuotaGauge imports your existing OpenQuota settings database and saved API keys automatically. Your OpenQuota installation and its data stay untouched.
 
+## Refresh interval
+
+QuotaGauge refreshes provider data in the background every 10 minutes by default. You can change this in Settings under Refresh Interval to 5, 10, or 30 minutes. Existing installations that update from a version before this setting also use 10 minutes until changed; select 5 minutes to keep the old cadence. Data older than twice the selected interval is marked stale.
+
 ## API keys
 
 Most providers use credentials already available on your computer. OpenRouter, Z.ai, Kimi, and MiniMax need an API key, which you add in Customize. QuotaGauge stores it in your operating system's credential store.

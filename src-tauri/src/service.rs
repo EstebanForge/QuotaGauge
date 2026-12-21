@@ -10,7 +10,7 @@ use crate::{
     models::{
         MetricSource, ProviderErrorKind, ProviderSnapshot, ProviderViewState, SnapshotSource,
     },
-    policy::{FAILURE_RETRY_BACKOFF, REFRESH_INTERVAL, STALE_AFTER},
+    policy::{self, DEFAULT_REFRESH_INTERVAL_MINUTES, FAILURE_RETRY_BACKOFF},
     providers::{ProviderError, ProviderRefresh, ProviderRegistry},
     settings::SettingsService,
     storage::Storage,
@@ -109,13 +109,14 @@ impl ProviderService {
     }
 
     pub fn state(&self) -> UsageViewState {
+        let stale_after = self.stale_after();
         let mut providers = self
             .states
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         for state in providers.values_mut() {
-            update_staleness_from_snapshot_age(state);
+            update_staleness_from_snapshot_age(state, stale_after);
         }
         let last_full_refresh_at = self
             .last_full_refresh_at
@@ -460,6 +461,7 @@ impl ProviderService {
     }
 
     fn provider_state(&self, provider_id: &str) -> ProviderViewState {
+        let stale_after = self.stale_after();
         let mut state = self
             .states
             .read()
@@ -467,8 +469,24 @@ impl ProviderService {
             .get(provider_id)
             .cloned()
             .unwrap_or_default();
-        update_staleness_from_snapshot_age(&mut state);
+        update_staleness_from_snapshot_age(&mut state, stale_after);
         state
+    }
+
+    fn refresh_interval_minutes(&self) -> u64 {
+        self.settings
+            .as_ref()
+            .map_or(DEFAULT_REFRESH_INTERVAL_MINUTES, |settings| {
+                policy::normalize_refresh_interval_minutes(settings.get().refresh_interval_minutes)
+            })
+    }
+
+    fn refresh_interval(&self) -> Duration {
+        policy::refresh_interval(self.refresh_interval_minutes())
+    }
+
+    fn stale_after(&self) -> chrono::Duration {
+        policy::stale_after(self.refresh_interval_minutes())
     }
 
     fn apply_refresh_result(
@@ -531,7 +549,7 @@ impl ProviderService {
             .lock()
             .ok()
             .and_then(|value| value.get(provider_id).copied())
-            .is_some_and(|instant| instant.elapsed() < REFRESH_INTERVAL)
+            .is_some_and(|instant| instant.elapsed() < self.refresh_interval())
     }
 
     fn is_in_failure_backoff(&self, provider_id: &str) -> bool {
@@ -703,9 +721,12 @@ fn merge_refresh_result(
     state.refreshing = false;
 }
 
-fn update_staleness_from_snapshot_age(state: &mut ProviderViewState) {
+fn update_staleness_from_snapshot_age(
+    state: &mut ProviderViewState,
+    stale_after: chrono::Duration,
+) {
     state.stale = state.snapshot.as_ref().is_some_and(|snapshot| {
-        Utc::now().signed_duration_since(snapshot.refreshed_at) >= STALE_AFTER
+        Utc::now().signed_duration_since(snapshot.refreshed_at) >= stale_after
     });
 }
 
@@ -732,7 +753,7 @@ mod tests {
             ProviderSnapshot, ProviderViewState, QuotaFormat, QuotaWindow, SnapshotSource,
             StatusMetric, StatusTone,
         },
-        policy::{FAILURE_RETRY_BACKOFF, STALE_AFTER},
+        policy::{self, DEFAULT_REFRESH_INTERVAL_MINUTES, FAILURE_RETRY_BACKOFF},
         providers::{
             AccountRefresh, ProviderError, ProviderRefresh, ProviderRegistry, UsageProvider,
         },
@@ -1012,11 +1033,89 @@ mod tests {
         assert!(!fresh.stale);
 
         let mut old_snapshot = test_snapshot("cached");
-        old_snapshot.refreshed_at = Utc::now() - STALE_AFTER - chrono::Duration::seconds(1);
+        old_snapshot.refreshed_at = Utc::now()
+            - policy::stale_after(DEFAULT_REFRESH_INTERVAL_MINUTES)
+            - chrono::Duration::seconds(1);
         storage.save_snapshot(&old_snapshot).unwrap();
         let old_service = ProviderService::new(registry, storage);
         let old = old_service.state();
         assert!(old.providers.get("cached").unwrap().stale);
+    }
+
+    fn set_refresh_interval_minutes(settings: &SettingsService, minutes: u64) {
+        let mut next = settings.get();
+        next.refresh_interval_minutes = minutes;
+        settings
+            .update_from_view(
+                next,
+                settings.settings_revision(),
+                settings.account_revision(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn configured_refresh_interval_drives_freshness_and_staleness() {
+        let directory = tempdir().unwrap();
+        let storage = Arc::new(Storage::open(&directory.path().join("quotagauge.db")).unwrap());
+        let provider = Arc::new(SlowProvider {
+            id: "cached",
+            calls: Arc::new(AtomicUsize::new(0)),
+            active: Arc::new(AtomicUsize::new(0)),
+            maximum: Arc::new(AtomicUsize::new(0)),
+            delay: Duration::ZERO,
+        }) as Arc<dyn UsageProvider>;
+        let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
+        let (settings, _) =
+            SettingsService::new_deferred(storage.clone(), registry.clone()).unwrap();
+        let settings = Arc::new(settings);
+
+        let mut snapshot = test_snapshot("cached");
+        snapshot.refreshed_at = Utc::now() - chrono::Duration::minutes(15);
+        storage.save_snapshot(&snapshot).unwrap();
+
+        let service = ProviderService::new_with_settings(registry, storage, settings.clone());
+        assert!(!service.state().providers.get("cached").unwrap().stale);
+        service.last_live_refresh.lock().unwrap().insert(
+            "cached".into(),
+            Instant::now() - Duration::from_secs(6 * 60),
+        );
+        assert!(service.is_fresh_this_session("cached"));
+
+        set_refresh_interval_minutes(&settings, 5);
+        assert!(service.state().providers.get("cached").unwrap().stale);
+        assert!(!service.is_fresh_this_session("cached"));
+
+        set_refresh_interval_minutes(&settings, 30);
+        assert!(!service.state().providers.get("cached").unwrap().stale);
+        assert!(service.is_fresh_this_session("cached"));
+    }
+
+    #[test]
+    fn no_settings_uses_default_refresh_interval_for_freshness() {
+        let directory = tempdir().unwrap();
+        let storage = Arc::new(Storage::open(&directory.path().join("quotagauge.db")).unwrap());
+        let provider = Arc::new(SlowProvider {
+            id: "cached",
+            calls: Arc::new(AtomicUsize::new(0)),
+            active: Arc::new(AtomicUsize::new(0)),
+            maximum: Arc::new(AtomicUsize::new(0)),
+            delay: Duration::ZERO,
+        }) as Arc<dyn UsageProvider>;
+        let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
+        let service = ProviderService::new(registry, storage);
+
+        service.last_live_refresh.lock().unwrap().insert(
+            "cached".into(),
+            Instant::now() - Duration::from_secs(6 * 60),
+        );
+        assert!(service.is_fresh_this_session("cached"));
+
+        service.last_live_refresh.lock().unwrap().insert(
+            "cached".into(),
+            Instant::now() - Duration::from_secs(11 * 60),
+        );
+        assert!(!service.is_fresh_this_session("cached"));
     }
 
     #[test]

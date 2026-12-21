@@ -585,6 +585,26 @@ describe('QuotaGauge dashboard', () => {
     );
   });
 
+  it('persists the refresh interval from Settings', async () => {
+    render(() => createComponent(App, {}));
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('combobox', { name: 'Refresh Interval' })).toHaveTextContent(
+      '10 minutes',
+    );
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Refresh Interval' }));
+    await fireEvent.click(screen.getByRole('option', { name: '30 minutes' }));
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({ refreshIntervalMinutes: 30 }),
+        }),
+      ),
+    );
+  });
+
   it('persists the log level and exposes only the backend-owned log location', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
@@ -924,7 +944,7 @@ describe('QuotaGauge dashboard', () => {
     await screen.findByRole('group', { name: 'Claude provider' });
     const codex = screen.getByRole('group', { name: 'Codex provider' });
     const claude = screen.getByRole('group', { name: 'Claude provider' });
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
     await fireEvent.contextMenu(codex, {
       clientX: 120,
       clientY: 180,
@@ -940,7 +960,7 @@ describe('QuotaGauge dashboard', () => {
     await waitFor(() =>
       expect(within(codex).queryByLabelText('Refreshing')).not.toBeInTheDocument(),
     );
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
   });
 
   it('keeps the full-refresh schedule when a provider refresh fails to start', async () => {
@@ -957,13 +977,13 @@ describe('QuotaGauge dashboard', () => {
 
     render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
     await fireEvent.contextMenu(provider, { clientX: 120, clientY: 180 });
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh Codex' }));
 
     expect(await screen.findByText('Codex usage could not be refreshed.')).toBeInTheDocument();
     expect(within(provider).queryByLabelText('Refreshing')).not.toBeInTheDocument();
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
   });
 
   it('keeps the Claude card structure stable while optional quota data refreshes', async () => {
@@ -1219,7 +1239,7 @@ describe('QuotaGauge dashboard', () => {
     render(() => createComponent(App, {}));
     const provider = await screen.findByRole('group', { name: 'Codex provider' });
     const card = within(provider).getByRole('region', { name: 'Codex usage' });
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh all provider usage' }));
     await waitFor(() =>
       expect(within(provider).queryByLabelText('Refreshing')).not.toBeInTheDocument(),
@@ -1227,7 +1247,7 @@ describe('QuotaGauge dashboard', () => {
     expect(within(provider).getByRole('region', { name: 'Codex usage' })).toBe(card);
     expect(provider.querySelector('.provider-status-slot')).not.toHaveClass('active');
     expect(screen.getByText('QuotaGauge could not start a provider refresh.')).toBeInTheDocument();
-    expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
+    expect(screen.getByText('Next update in 6m')).toBeInTheDocument();
   });
 
   it('shows platform-correct Ctrl shortcuts and handles Ctrl+Q', async () => {

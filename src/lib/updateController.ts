@@ -1,8 +1,7 @@
 import { createSignal } from 'solid-js';
 import { checkForApplicationUpdates, installApplicationUpdate, openUpdatePage } from './backend';
+import { DEFAULT_REFRESH_INTERVAL_MINUTES, type RefreshIntervalMinutes } from './refreshInterval';
 import type { UpdateFailure, UpdateProgress, UpdateStatus } from './types';
-
-const USAGE_REFRESH_INTERVAL_MS = 5 * 60_000;
 
 export class UpdateController {
   // Solid 2 batches signal writes until microtask; keep authoritative state in plain fields
@@ -115,14 +114,17 @@ export class UpdateController {
   }
 }
 
-export function nextUpdateLabel(value: string | undefined, now: number) {
+export function nextUpdateLabel(
+  value: string | undefined,
+  now: number,
+  intervalMinutes: RefreshIntervalMinutes = DEFAULT_REFRESH_INTERVAL_MINUTES,
+) {
   if (!value) return 'Waiting for first update';
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) return 'Next update unavailable';
-  const remaining = Math.min(
-    USAGE_REFRESH_INTERVAL_MS,
-    Math.max(0, timestamp + USAGE_REFRESH_INTERVAL_MS - now),
-  );
+  const intervalMs = intervalMinutes * 60_000;
+  const remaining = Math.min(intervalMs, Math.max(0, timestamp + intervalMs - now));
+  if (remaining === 0) return 'Next update soon';
   const seconds = Math.ceil(remaining / 1000);
   return seconds >= 60
     ? `Next update in ${Math.ceil(seconds / 60)}m`
