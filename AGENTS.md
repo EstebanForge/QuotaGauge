@@ -4,8 +4,8 @@
 
 QuotaGauge is a Tauri 2 desktop app (Rust backend, SolidJS 2 frontend) that shows AI coding
 subscription usage and quota limits in a menu-bar panel. It is a maintained continuation of
-OpenUsage/OpenQuota and supports 12 providers (claude, codex, copilot, cursor, antigravity, devin,
-grok, kimi, minimax, opencode, openrouter, zai). Targets Windows, macOS, Linux.
+OpenUsage/OpenQuota and supports 13 providers (claude, codex, copilot, cursor, antigravity, devin,
+fireworks, grok, kimi, minimax, opencode, openrouter, zai). Targets Windows, macOS, Linux.
 
 ## Setup
 
@@ -217,6 +217,7 @@ bundles` (dispatch-only, id 397210994), for the Linux (deb/rpm/AppImage) and Win
   newer plans return ratio pools (`limit_5h`, `limit_month_total`); the weekly window is gone from
   Kimi entirely (no `limit_7d`; the legacy `usage` weekly section is gone while the `limits`
   array still feeds the session window) and QuotaGauge maps session + monthly only.
+- Fireworks Nexus is a separate account system from the Fireworks platform: the provider reads the stored Nexus key via `nexus key export --stored-only`, takes `accounts/{account}/users/{user}` from `~/.nexus/minted-key.json`, and calls the private `nexusPlans` and `nexusPlanUsage` endpoints on `api.fireworks.ai`. Pro/Team return monthly and 5-hour windows; Enterprise returns no windows (the provider shows a notice). A platform API key does not carry a Nexus plan. The stored key expires after 7 days; the provider checks `expiresAt` and asks for `nexus login`.
 - `openquota` strings that remain are intentional (legacy migration in legacy.rs, api_key.rs
   LEGACY_SERVICE, README/installation.md migration notes, one log line). Do not "clean them up".
 - Repo is currently PRIVATE with CI + Release workflows disabled and Dependabot at 0 (stand-down);

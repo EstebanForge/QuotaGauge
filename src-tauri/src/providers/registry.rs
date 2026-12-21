@@ -488,8 +488,8 @@ mod tests {
     #[test]
     fn builtin_provider_catalog_keeps_the_product_defaults() {
         use crate::providers::{
-            antigravity, claude, codex, copilot, cursor, devin, grok, kimi, minimax, opencode,
-            openrouter, zai,
+            antigravity, claude, codex, copilot, cursor, devin, fireworks, grok, kimi, minimax,
+            opencode, openrouter, zai,
         };
 
         let registry = ProviderRegistry::new(vec![
@@ -505,6 +505,7 @@ mod tests {
             runtime(zai::definition()),
             runtime(kimi::definition()),
             runtime(minimax::definition()),
+            runtime(fireworks::definition()),
         ])
         .unwrap();
         let catalog = registry.catalog();
@@ -528,6 +529,7 @@ mod tests {
                 "zai",
                 "kimi",
                 "minimax",
+                "fireworks",
             ]
         );
         assert_eq!(
@@ -558,6 +560,7 @@ mod tests {
             "opencode",
             "openrouter",
             "zai",
+            "fireworks",
         ] {
             assert!(!registry.definition(provider_id).unwrap().fallback_enabled);
         }

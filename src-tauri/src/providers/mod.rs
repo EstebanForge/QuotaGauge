@@ -7,6 +7,7 @@ pub mod credential_store;
 pub mod cursor;
 mod detection;
 pub mod devin;
+pub mod fireworks;
 pub mod grok;
 pub mod http;
 pub mod kimi;
@@ -43,6 +44,7 @@ pub fn build_registry(
         Arc::new(zai::ZaiProvider::new()?) as Arc<dyn UsageProvider>,
         Arc::new(kimi::KimiProvider::new()?) as Arc<dyn UsageProvider>,
         Arc::new(minimax::MiniMaxProvider::new()?) as Arc<dyn UsageProvider>,
+        Arc::new(fireworks::FireworksProvider::new()?) as Arc<dyn UsageProvider>,
     ]);
     Ok(Arc::new(ProviderRegistry::new(providers)?))
 }

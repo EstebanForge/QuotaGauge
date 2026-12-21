@@ -20,7 +20,7 @@ Grab the latest build for your platform from the [releases page](https://github.
 
 ## Providers
 
-QuotaGauge reads 12 providers out of the box. Most of them use the credentials already sitting on your machine. OpenRouter, Z.ai, Kimi, and MiniMax need an API key you add in Customize, and Codex subscription limits need a ChatGPT login.
+QuotaGauge reads 13 providers out of the box. Most of them use the credentials already sitting on your machine. OpenRouter, Z.ai, Kimi, and MiniMax need an API key you add in Customize, Codex subscription limits need a ChatGPT login, and Fireworks Nexus uses the Nexus CLI sign-in.
 
 - [Claude Code](docs/providers/claude.md)
 - [Codex](docs/providers/codex.md)
@@ -34,6 +34,7 @@ QuotaGauge reads 12 providers out of the box. Most of them use the credentials a
 - [Z.ai](docs/providers/zai.md)
 - [Kimi](docs/providers/kimi.md) (Not tested by main maintainer)
 - [MiniMax](docs/providers/minimax.md)
+- [Fireworks Nexus](docs/providers/fireworks.md)
 
 Each provider has its own guide with everything it reads and where it reads it from.
 
